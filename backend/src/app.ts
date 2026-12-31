@@ -1,0 +1,203 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { Pool } from "pg";
+import { z } from "zod";
+import { AuthService } from "./auth/auth-service.js";
+import {
+  createRequireAuth,
+  requireAdmin,
+  type AppVariables,
+} from "./auth/middleware.js";
+import { DockerHostAdapter } from "./docker/docker-host-adapter.js";
+import { createAuthRoutes } from "./routes/auth-routes.js";
+import { createEnvironmentRoutes } from "./routes/environment-routes.js";
+import { createProjectRoutes } from "./routes/project-routes.js";
+import { createRouteRoutes } from "./routes/route-routes.js";
+import { AuditService } from "./services/audit-service.js";
+import { EnvironmentService } from "./services/environment-service.js";
+import { GatewayRouteService } from "./services/gateway-route-service.js";
+import { TunnelService } from "./services/tunnel-service.js";
+
+export interface AppDependencies {
+  pool: Pool;
+  dockerAdapter?: DockerHostAdapter;
+  jwtSecret?: string;
+}
+
+export function createApp(deps: AppDependencies) {
+  const app = new Hono<{ Variables: AppVariables }>();
+  const authService = new AuthService(deps.pool, deps.jwtSecret);
+  const auditService = new AuditService(deps.pool);
+  const dockerAdapter = deps.dockerAdapter ?? new DockerHostAdapter();
+  const routeService = new GatewayRouteService(deps.pool, auditService);
+  const envService = new EnvironmentService(
+    deps.pool,
+    dockerAdapter,
+    auditService,
+    async (readyEnv) => {
+      await routeService.registerRoute(
+        {
+          id: readyEnv.owner_user_id,
+          displayName: "System",
+          email: "system@ojiver.local",
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+        {
+          environmentId: readyEnv.id,
+          appName: "terminal",
+          internalPort: 7681,
+        },
+      );
+    },
+  );
+  const tunnelService = new TunnelService();
+  const requireAuth = createRequireAuth(authService);
+
+  app.use(
+    "/api/*",
+    cors({
+      origin: (origin) => {
+        const allowed = new Set([
+          process.env.FRONTEND_ORIGIN ?? "http://localhost:3000",
+          "http://localhost:3000",
+          "http://127.0.0.1:3000",
+        ]);
+        return origin && allowed.has(origin) ? origin : "http://localhost:3000";
+      },
+      credentials: true,
+    }),
+  );
+
+  app.get("/api/v1/health", (c) => c.json({ ok: true, service: "ojiver-api" }));
+
+  app.get("/api/v1/tunnel/status", requireAuth, async (c) => {
+    const status = await tunnelService.getStatus();
+    return c.json({ tunnel: status });
+  });
+
+  app.route("/api/v1/auth", createAuthRoutes(authService, auditService));
+
+  const projectsRouter = createProjectRoutes(deps.pool, auditService);
+  app.use("/api/v1/projects/*", requireAuth);
+  app.use("/api/v1/projects", requireAuth);
+  app.route("/api/v1/projects", projectsRouter);
+
+  const envRouter = createEnvironmentRoutes(envService);
+  app.use("/api/v1/environments/*", requireAuth);
+  app.use("/api/v1/environments", requireAuth);
+  app.route("/api/v1/environments", envRouter);
+
+  const routesRouter = createRouteRoutes(routeService);
+  app.use("/api/v1/routes/*", requireAuth);
+  app.route("/api/v1", routesRouter);
+
+  const adminRouter = new Hono<{ Variables: AppVariables }>();
+  adminRouter.use("*", requireAuth, requireAdmin);
+  adminRouter.get("/overview", async (c) => {
+    const [usersRes, projRes, envRes, routeRes, tunnel] = await Promise.all([
+      deps.pool.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM users"),
+      deps.pool.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM projects"),
+      deps.pool.query<{ state: string; count: string }>(
+        "SELECT state, COUNT(*)::text AS count FROM environments WHERE state <> 'DELETED' GROUP BY state",
+      ),
+      deps.pool.query<{ count: string }>(
+        "SELECT COUNT(*)::text AS count FROM remote_routes WHERE state = 'ACTIVE'",
+      ),
+      tunnelService.getStatus(),
+    ]);
+    return c.json({
+      overview: {
+        usersCount: Number(usersRes.rows[0]?.count ?? 0),
+        projectsCount: Number(projRes.rows[0]?.count ?? 0),
+        activeRoutesCount: Number(routeRes.rows[0]?.count ?? 0),
+        environmentsByState: Object.fromEntries(
+          envRes.rows.map((r) => [r.state, Number(r.count)]),
+        ),
+        tunnel,
+      },
+    });
+  });
+  adminRouter.get("/developers", async (c) => {
+    const res = await deps.pool.query(
+      `SELECT id, display_name, email, role, status, created_at
+       FROM users ORDER BY created_at DESC LIMIT 100`,
+    );
+    return c.json({ developers: res.rows });
+  });
+  adminRouter.post("/developers", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        displayName: z.string().trim().min(2).max(80),
+        email: z.string().email(),
+        password: z.string().min(8).max(128),
+        role: z.enum(["ADMIN", "DEVELOPER"]).default("DEVELOPER"),
+      })
+      .safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid developer payload" }, 400);
+    }
+    try {
+      const user = await authService.createUser(parsed.data);
+      await auditService.record({
+        actorUserId: c.get("user").id,
+        action: "USER_CREATED",
+        resourceType: "user",
+        resourceId: user.id,
+        metadata: { role: user.role },
+      });
+      return c.json({ developer: user }, 201);
+    } catch {
+      return c.json({ error: "CONFLICT", message: "Email already exists" }, 409);
+    }
+  });
+  adminRouter.patch("/developers/:userId/status", async (c) => {
+    const userId = c.req.param("userId");
+    if (!z.string().uuid().safeParse(userId).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid user ID" }, 400);
+    }
+    const body = await c.req.json().catch(() => null);
+    const parsed = z.object({ status: z.enum(["ACTIVE", "DISABLED"]) }).safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid status" }, 400);
+    }
+    if (userId === c.get("user").id && parsed.data.status === "DISABLED") {
+      return c.json({ error: "CONFLICT", message: "Cannot disable your own active account" }, 409);
+    }
+    const res = await deps.pool.query(
+      `UPDATE users SET status = $2, updated_at = NOW() WHERE id = $1
+       RETURNING id, display_name, email, role, status, created_at`,
+      [userId, parsed.data.status],
+    );
+    if (res.rowCount === 0) {
+      return c.json({ error: "NOT_FOUND", message: "User not found" }, 404);
+    }
+    await auditService.record({
+      actorUserId: c.get("user").id,
+      action: "USER_STATUS_UPDATED",
+      resourceType: "user",
+      resourceId: userId,
+      metadata: { status: parsed.data.status },
+    });
+    return c.json({ developer: res.rows[0] });
+  });
+  adminRouter.get("/environments", async (c) => {
+    const res = await deps.pool.query(
+      `SELECT e.*, u.display_name AS owner_name, p.name AS project_name
+       FROM environments e
+       JOIN users u ON u.id = e.owner_user_id
+       JOIN projects p ON p.id = e.project_id
+       WHERE e.state <> 'DELETED'
+       ORDER BY e.created_at DESC LIMIT 100`,
+    );
+    return c.json({ environments: res.rows });
+  });
+  adminRouter.get("/audit-events", async (c) => {
+    const events = await auditService.listRecent(100);
+    return c.json({ events });
+  });
+  app.route("/api/v1/admin", adminRouter);
+
+  return { app, authService, auditService, envService, routeService };
+}

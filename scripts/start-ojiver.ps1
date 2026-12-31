@@ -1,0 +1,120 @@
+$ErrorActionPreference = "Continue"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $RepoRoot
+
+Write-Host "=== Ojiver One-Click Setup & Launcher ===" -ForegroundColor Cyan
+
+# 1. Verify Docker Desktop is running
+Write-Host "[1/6] Checking Docker Engine..."
+cmd /c "docker info >nul 2>&1"
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Docker Engine is not running. Please start Docker Desktop first, then re-run start-ojiver.bat."
+  exit 1
+}
+
+# 2. Build Ubuntu DinD image if missing
+cmd /c "docker image inspect ojiver/ubuntu-dind:0.1.0-poc >nul 2>&1"
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "[2/6] Building ojiver/ubuntu-dind:0.1.0-poc image (first-time setup)..."
+  docker build -t ojiver/ubuntu-dind:0.1.0-poc .\images\ubuntu-dind
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+} else {
+  Write-Host "[2/6] Ubuntu DinD image already present."
+}
+
+# 3. Start Postgres, Caddy, and Cloudflare Quick Tunnel
+Write-Host "[3/6] Starting Postgres, Caddy gateway, and Cloudflare Quick Tunnel..."
+docker compose --profile quick-tunnel up -d
+if ($LASTEXITCODE -ne 0) { exit 1 }
+
+# 4. Install dependencies & build backend if needed
+Write-Host "[4/6] Preparing backend..."
+Push-Location (Join-Path $RepoRoot "backend")
+if (-not (Test-Path "node_modules")) {
+  npm install
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+}
+if (-not (Test-Path "dist\src\server.js")) {
+  npm run build
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+}
+Pop-Location
+
+# 5. Install dependencies & build frontend if needed
+Write-Host "[5/6] Preparing frontend..."
+Push-Location (Join-Path $RepoRoot "frontend")
+if (-not (Test-Path "node_modules")) {
+  npm install
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+}
+if (-not (Test-Path ".next")) {
+  npm run build
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+}
+Pop-Location
+
+# 6. Start Backend (4000) and Frontend (3000) if not already running
+function Test-PortOpen([int]$Port) {
+  $client = New-Object System.Net.Sockets.TcpClient
+  try {
+    $client.Connect("127.0.0.1", $Port)
+    return $true
+  } catch {
+    return $false
+  } finally {
+    $client.Dispose()
+  }
+}
+
+if (-not (Test-PortOpen 4000)) {
+  Write-Host "[6/6] Starting Ojiver Backend on port 4000..."
+  $backendCmd = "Set-Location '$RepoRoot\backend'; `$env:OJIVER_BOOTSTRAP_ADMIN_EMAIL='admin@ojiver.local'; `$env:OJIVER_BOOTSTRAP_ADMIN_PASSWORD='ChangeMe123!'; npm start"
+  Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd -WindowStyle Minimized
+} else {
+  Write-Host "[6/6] Ojiver Backend already listening on port 4000."
+}
+
+if (-not (Test-PortOpen 3000)) {
+  Write-Host "[6/6] Starting Ojiver Frontend on port 3000..."
+  $frontendCmd = "Set-Location '$RepoRoot\frontend'; npm start"
+  Start-Process powershell -ArgumentList "-NoExit", "-Command", $frontendCmd -WindowStyle Minimized
+} else {
+  Write-Host "[6/6] Ojiver Frontend already listening on port 3000."
+}
+
+Write-Host "Waiting for Ojiver API & Frontend health..."
+for ($i = 0; $i -lt 30; $i++) {
+  if ((Test-PortOpen 4000) -and (Test-PortOpen 3000)) { break }
+  Start-Sleep -Seconds 1
+}
+
+# Extract latest Quick Tunnel URL
+$tunnelUrl = $null
+for ($i = 0; $i -lt 15; $i++) {
+  $logs = docker logs ojiver-cloudflared-quick 2>&1 | Out-String
+  $matches = [regex]::Matches($logs, 'https://[a-z0-9.-]+\.trycloudflare\.com')
+  if ($matches.Count -gt 0) {
+    $tunnelUrl = $matches[$matches.Count - 1].Value
+    break
+  }
+  Start-Sleep -Seconds 1
+}
+
+Write-Host ""
+Write-Host "=== Ojiver is Running ===" -ForegroundColor Green
+Write-Host "Local UI (direct):      http://localhost:3000"
+Write-Host "Local Gateway:          http://127.0.0.1:18080"
+if ($tunnelUrl) {
+  Write-Host "Remote Tunnel URL:      $tunnelUrl" -ForegroundColor Yellow
+} else {
+  Write-Host "Remote Tunnel URL:      (still initializing; check docker logs ojiver-cloudflared-quick)"
+}
+Write-Host "Default Admin Login:    admin@ojiver.local / ChangeMe123!"
+Write-Host "To stop Ojiver later:   run stop-ojiver.bat"
+Write-Host ""
+
+if ($tunnelUrl) {
+  Start-Process $tunnelUrl
+} else {
+  Start-Process "http://localhost:3000"
+}

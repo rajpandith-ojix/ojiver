@@ -1,0 +1,135 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AppVariables } from "../auth/middleware.js";
+import { DomainError, EnvironmentService } from "../services/environment-service.js";
+
+const RequestEnvironmentSchema = z.object({
+  projectId: z.string().uuid().optional(),
+  profileId: z.enum(["ubuntu-24.04-dind"]).default("ubuntu-24.04-dind"),
+  cpuCores: z.number().min(0.25).max(4).default(1),
+  memoryMb: z.number().int().min(256).max(2048).default(1024),
+  storageGb: z.number().int().min(1).max(50).default(10),
+  sshPublicKey: z.string().optional(),
+});
+
+const UuidSchema = z.string().uuid();
+
+export function createEnvironmentRoutes(
+  envService: EnvironmentService,
+): Hono<{ Variables: AppVariables }> {
+  const router = new Hono<{ Variables: AppVariables }>();
+
+  router.get("/", async (c) => {
+    const environments = await envService.listEnvironments(c.get("user"));
+    return c.json({ environments });
+  });
+
+  router.post("/", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = RequestEnvironmentSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment request" }, 400);
+    }
+
+    try {
+      const { environment, operationId } = await envService.requestEnvironment(
+        c.get("user"),
+        {
+          ...(parsed.data.projectId ? { projectId: parsed.data.projectId } : {}),
+          profileId: parsed.data.profileId,
+          cpuCores: parsed.data.cpuCores,
+          memoryMb: parsed.data.memoryMb,
+          storageGb: parsed.data.storageGb,
+          ...(parsed.data.sshPublicKey ? { sshPublicKey: parsed.data.sshPublicKey } : {}),
+        },
+      );
+
+      // Kick off provisioning asynchronously
+      void envService
+        .provisionEnvironment(environment.id, parsed.data.sshPublicKey)
+        .catch(() => undefined);
+
+      return c.json(
+        {
+          environment_id: environment.id,
+          operation_id: operationId,
+          state: "PROVISIONING",
+          environment,
+        },
+        202,
+      );
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json({ error: err.code, message: err.message }, err.statusCode as 400);
+      }
+      throw err;
+    }
+  });
+
+  router.get("/:environmentId", async (c) => {
+    const id = c.req.param("environmentId");
+    if (!UuidSchema.safeParse(id).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment ID" }, 400);
+    }
+    try {
+      const environment = await envService.getEnvironment(c.get("user"), id);
+      return c.json({ environment });
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json({ error: err.code, message: err.message }, err.statusCode as 404);
+      }
+      throw err;
+    }
+  });
+
+  router.post("/:environmentId/start", async (c) => {
+    const id = c.req.param("environmentId");
+    if (!UuidSchema.safeParse(id).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment ID" }, 400);
+    }
+    try {
+      const env = await envService.getEnvironment(c.get("user"), id);
+      const updated = await envService.provisionEnvironment(env.id);
+      return c.json({ environment: updated });
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json({ error: err.code, message: err.message }, err.statusCode as 409);
+      }
+      throw err;
+    }
+  });
+
+  router.post("/:environmentId/stop", async (c) => {
+    const id = c.req.param("environmentId");
+    if (!UuidSchema.safeParse(id).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment ID" }, 400);
+    }
+    try {
+      const updated = await envService.stopEnvironment(c.get("user"), id);
+      return c.json({ environment: updated });
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json({ error: err.code, message: err.message }, err.statusCode as 409);
+      }
+      throw err;
+    }
+  });
+
+  router.delete("/:environmentId", async (c) => {
+    const id = c.req.param("environmentId");
+    if (!UuidSchema.safeParse(id).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment ID" }, 400);
+    }
+    try {
+      const updated = await envService.deleteEnvironment(c.get("user"), id);
+      return c.json({ environment: updated });
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json({ error: err.code, message: err.message }, err.statusCode as 409);
+      }
+      throw err;
+    }
+  });
+
+  return router;
+}
