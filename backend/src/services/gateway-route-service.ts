@@ -131,13 +131,45 @@ export class GatewayRouteService {
       );
       const applicationId = appRes.rows[0]!.id;
 
-      const routeRes = await client.query<RemoteRouteRecord>(
-        `INSERT INTO remote_routes (environment_id, application_id, hostname, path_prefix, target, protocol, state)
-         VALUES ($1, $2, $3, $4, $5, 'http', 'ACTIVE')
-         RETURNING *`,
-        [env.id, applicationId, hostname, pathPrefix, target],
+      const existingRouteRes = await client.query<RemoteRouteRecord>(
+        `SELECT * FROM remote_routes
+         WHERE hostname = $1
+           AND COALESCE(path_prefix, '') = COALESCE($2, '')
+           AND state <> 'DELETED'
+         LIMIT 1`,
+        [hostname, pathPrefix],
       );
-      route = routeRes.rows[0]!;
+      const existingRoute = existingRouteRes.rows[0];
+
+      if (existingRoute) {
+        if (existingRoute.environment_id !== env.id) {
+          throw new DomainError(
+            409,
+            "ROUTE_CONFLICT",
+            "Route hostname/path is already registered to another environment",
+          );
+        }
+        const updatedRes = await client.query<RemoteRouteRecord>(
+          `UPDATE remote_routes
+           SET application_id = $2,
+               target = $3,
+               protocol = 'http',
+               state = 'ACTIVE',
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [existingRoute.id, applicationId, target],
+        );
+        route = updatedRes.rows[0]!;
+      } else {
+        const routeRes = await client.query<RemoteRouteRecord>(
+          `INSERT INTO remote_routes (environment_id, application_id, hostname, path_prefix, target, protocol, state)
+           VALUES ($1, $2, $3, $4, $5, 'http', 'ACTIVE')
+           RETURNING *`,
+          [env.id, applicationId, hostname, pathPrefix, target],
+        );
+        route = routeRes.rows[0]!;
+      }
       await client.query("COMMIT");
     } catch (err) {
       await client.query("ROLLBACK");
