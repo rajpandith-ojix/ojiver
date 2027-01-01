@@ -9,6 +9,7 @@ interface EnvironmentRoutesPanelProps {
   environmentId: string;
   environmentName?: string;
   tunnel?: TunnelStatus | null;
+  embedded?: boolean;
   onError: (message: string | null) => void;
 }
 
@@ -16,6 +17,7 @@ export function EnvironmentRoutesPanel({
   environmentId,
   environmentName,
   tunnel,
+  embedded = false,
   onError,
 }: EnvironmentRoutesPanelProps) {
   const [routes, setRoutes] = useState<RemoteRoute[]>([]);
@@ -74,8 +76,8 @@ export function EnvironmentRoutesPanel({
   };
 
   return (
-    <section className="panel">
-      <div className="panel-header">
+    <section className={embedded ? undefined : "panel"}>
+      <div className="panel-header" style={embedded ? { marginBottom: 10 } : undefined}>
         <h2 className="panel-title">
           <Globe size={17} aria-hidden="true" />
           <span>

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   GitBranch,
   KeyRound,
+  MessageSquareCode,
   Server,
   Terminal,
 } from "lucide-react";
@@ -224,6 +225,26 @@ export default function EnvironmentSetupPage() {
   const ownerEmail = env?.owner_email ?? user.email;
   const workflowYaml = buildStarterCdWorkflow();
 
+  const step1AiPrompt = env
+    ? `I have an Ubuntu 24.04 container on Ojiver with its own inner Docker daemon. Container name: ${env.docker_container_name}. ${
+        sshCommand
+          ? `SSH command: ${sshCommand}`
+          : `Web Terminal URL: ${terminalUrl}`
+      }. Explain step-by-step how to connect, verify Docker works inside it, and run my app container.`
+    : "";
+
+  const step2AiPrompt = env
+    ? `I am new to GitHub Actions. Explain the difference between \${{ vars.* }} and \${{ secrets.* }} in GitHub, and walk me through where to add these in Settings -> Secrets and variables -> Actions:\n- Variable OJIVER_BASE_URL = ${baseUrl}\n- Variable OJIVER_ENV_ID = ${env.id}\n- Secret OJIVER_EMAIL = ${ownerEmail}\n- Secret OJIVER_PASSWORD = (my Ojiver login password)`
+    : "";
+
+  const step3AiPrompt = env
+    ? `Here is my Ojiver GitHub Actions deploy workflow (.github/workflows/cd.yml) for environment ${env.id}. Explain what each section (on, jobs, steps, /auth/login, /exec, /routes) does in simple terms, and help me customize APP_NAME, APP_PORT, and a Dockerfile for my project:\n\n${workflowYaml}`
+    : "";
+
+  const step4AiPrompt = env
+    ? `My app inside Ojiver container ${env.docker_container_name} (slug: ${env.slug}) listens on port 3000. Explain how registering a route maps ${baseUrl}/env/${env.slug}/<appName>/ to my container port, and how to troubleshoot 404 or 502 errors.`
+    : "";
+
   return (
     <main className="shell">
       <ControlPlaneHeader
@@ -361,7 +382,7 @@ export default function EnvironmentSetupPage() {
               </div>
             </div>
 
-            <div className="field" style={{ marginBottom: 0 }}>
+            <div className="field">
               <label>Option B: SSH from Your Computer</label>
               {sshCommand ? (
                 <div className="actions-row">
@@ -374,8 +395,29 @@ export default function EnvironmentSetupPage() {
                 </p>
               )}
               <p className="muted" style={{ margin: "4px 0 0" }}>
-                SSH uses the public key you entered when requesting this container.
+                <strong>Syntax:</strong>{" "}
+                <code className="mono">ssh -p &lt;host_port&gt; dev@127.0.0.1</code>{" "}
+                — <code className="mono">-p</code> sets the mapped port,{" "}
+                <code className="mono">dev</code> is your Linux username, and{" "}
+                <code className="mono">127.0.0.1</code> is your local host. Uses
+                the SSH public key you added when creating the container.
               </p>
+            </div>
+
+            <div className="code-block" style={{ marginTop: 12 }}>
+              <div
+                className="actions-row"
+                style={{ justifyContent: "space-between", marginBottom: 6 }}
+              >
+                <span className="panel-title" style={{ fontSize: "0.86rem" }}>
+                  <MessageSquareCode size={15} aria-hidden="true" />
+                  <span>Ask AI Prompt (Terminal &amp; SSH Help)</span>
+                </span>
+                <CopyButton value={step1AiPrompt} label="Copy AI Prompt" />
+              </div>
+              <div className="muted" style={{ whiteSpace: "pre-wrap" }}>
+                {step1AiPrompt}
+              </div>
             </div>
           </section>
 
@@ -390,7 +432,15 @@ export default function EnvironmentSetupPage() {
               In your GitHub repository, open{" "}
               <strong>Settings &rarr; Secrets and variables &rarr; Actions</strong>.
               Add these two <strong>Variables</strong> and two{" "}
-              <strong>Secrets</strong> using the copy buttons below:
+              <strong>Secrets</strong>.
+            </p>
+            <p className="muted" style={{ marginTop: -4 }}>
+              <strong>Syntax &amp; general usage:</strong> In GitHub Actions
+              YAML, non-sensitive config is read with{" "}
+              <code className="mono">{"${{ vars.NAME }}"}</code> (Variables tab)
+              and passwords/tokens are read with{" "}
+              <code className="mono">{"${{ secrets.NAME }}"}</code> (Secrets tab,
+              automatically masked in workflow logs).
             </p>
 
             <h3 style={{ fontSize: "0.92rem", marginBottom: 8 }}>
@@ -476,6 +526,22 @@ export default function EnvironmentSetupPage() {
                 </tbody>
               </table>
             </div>
+
+            <div className="code-block" style={{ marginTop: 14 }}>
+              <div
+                className="actions-row"
+                style={{ justifyContent: "space-between", marginBottom: 6 }}
+              >
+                <span className="panel-title" style={{ fontSize: "0.86rem" }}>
+                  <MessageSquareCode size={15} aria-hidden="true" />
+                  <span>Ask AI Prompt (GitHub Secrets &amp; Variables Help)</span>
+                </span>
+                <CopyButton value={step2AiPrompt} label="Copy AI Prompt" />
+              </div>
+              <div className="muted" style={{ whiteSpace: "pre-wrap" }}>
+                {step2AiPrompt}
+              </div>
+            </div>
           </section>
 
           <section className="panel">
@@ -488,22 +554,82 @@ export default function EnvironmentSetupPage() {
             </div>
             <p className="muted">
               Create <code className="mono">.github/workflows/cd.yml</code> in
-              your repository and paste this file. Every push to{" "}
-              <code className="mono">main</code> will build your{" "}
-              <code className="mono">Dockerfile</code> inside this OS container
-              and register its public route automatically. (Adjust{" "}
-              <code className="mono">APP_NAME</code> and{" "}
-              <code className="mono">APP_PORT</code> if needed.)
+              your repository and paste this file.
+            </p>
+            <p className="muted" style={{ marginTop: -4 }}>
+              <strong>Syntax &amp; general usage:</strong>{" "}
+              <code className="mono">on.push.branches</code> runs on every push
+              to <code className="mono">main</code>;{" "}
+              <code className="mono">POST /api/v1/auth/login</code> gets a JWT
+              token;{" "}
+              <code className="mono">POST /api/v1/environments/&lt;id&gt;/exec</code>{" "}
+              runs <code className="mono">docker build</code> &amp;{" "}
+              <code className="mono">docker run</code> inside your container; and{" "}
+              <code className="mono">POST /api/v1/environments/&lt;id&gt;/routes</code>{" "}
+              exposes <code className="mono">APP_PORT</code> at{" "}
+              <code className="mono">/env/&lt;slug&gt;/&lt;APP_NAME&gt;/</code>.
             </p>
             <pre className="mono code-block">{workflowYaml}</pre>
+
+            <div className="code-block" style={{ marginTop: 14 }}>
+              <div
+                className="actions-row"
+                style={{ justifyContent: "space-between", marginBottom: 6 }}
+              >
+                <span className="panel-title" style={{ fontSize: "0.86rem" }}>
+                  <MessageSquareCode size={15} aria-hidden="true" />
+                  <span>Ask AI Prompt (Customize Workflow &amp; Dockerfile)</span>
+                </span>
+                <CopyButton value={step3AiPrompt} label="Copy AI Prompt" />
+              </div>
+              <div className="muted" style={{ whiteSpace: "pre-wrap" }}>
+                {step3AiPrompt}
+              </div>
+            </div>
           </section>
 
-          <EnvironmentRoutesPanel
-            environmentId={env.id}
-            environmentName={env.docker_container_name}
-            tunnel={tunnel}
-            onError={setError}
-          />
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <span>Step 4: Expose &amp; Visit Application Routes</span>
+              </h2>
+            </div>
+            <p className="muted" style={{ marginTop: 0 }}>
+              <strong>Syntax &amp; general usage:</strong> Enter a lowercase{" "}
+              <code className="mono">appName</code> (e.g.{" "}
+              <code className="mono">web</code>,{" "}
+              <code className="mono">api</code>) and the{" "}
+              <code className="mono">internalPort</code> your app listens on
+              inside this container (e.g. <code className="mono">3000</code>).
+              Ojiver publishes it at{" "}
+              <code className="mono">
+                {baseUrl}/env/{env.slug}/&lt;appName&gt;/
+              </code>
+              .
+            </p>
+            <div className="code-block" style={{ marginBottom: 14 }}>
+              <div
+                className="actions-row"
+                style={{ justifyContent: "space-between", marginBottom: 6 }}
+              >
+                <span className="panel-title" style={{ fontSize: "0.86rem" }}>
+                  <MessageSquareCode size={15} aria-hidden="true" />
+                  <span>Ask AI Prompt (Routing &amp; Troubleshooting)</span>
+                </span>
+                <CopyButton value={step4AiPrompt} label="Copy AI Prompt" />
+              </div>
+              <div className="muted" style={{ whiteSpace: "pre-wrap" }}>
+                {step4AiPrompt}
+              </div>
+            </div>
+            <EnvironmentRoutesPanel
+              environmentId={env.id}
+              environmentName={env.docker_container_name}
+              tunnel={tunnel}
+              embedded
+              onError={setError}
+            />
+          </section>
         </>
       )}
     </main>

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Container,
   Globe,
   LogOut,
   RefreshCw,
@@ -29,11 +28,15 @@ export function ControlPlaneHeader({
   return (
     <header className="topbar">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">
-          <Container size={19} />
-        </div>
+        <img
+          src="/ojix-logo.png"
+          alt="OJIX"
+          width={76}
+          height={38}
+          style={{ objectFit: "contain", display: "block" }}
+        />
         <div className="brand-text">
-          <h1>Ojiver Control Plane</h1>
+          <h1>Control Plane</h1>
           <div className="brand-sub">
             <span>{user.displayName}</span>
             <span className="role-pill">{user.role}</span>

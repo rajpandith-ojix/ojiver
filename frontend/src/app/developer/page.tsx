@@ -4,6 +4,8 @@ import {
   Activity,
   AlertCircle,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Globe,
   Play,
   Plus,
@@ -13,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   ControlPlaneHeader,
   TunnelStatusBanner,
@@ -159,7 +161,9 @@ export default function DeveloperPage() {
     );
   }
 
-  const selectedEnv = environments.find((e) => e.id === selectedEnvId);
+  const toggleExpandEnv = (envId: string) => {
+    setSelectedEnvId((prev) => (prev === envId ? null : envId));
+  };
 
   return (
     <main className="shell">
@@ -180,40 +184,40 @@ export default function DeveloperPage() {
 
       <TunnelStatusBanner tunnel={tunnel} />
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Plus size={17} aria-hidden="true" />
-            <span>Request Ubuntu DinD OS Container</span>
-          </h2>
-        </div>
-        <form onSubmit={handleRequestEnv}>
-          <div className="grid-two" style={{ gap: 12 }}>
-            <div className="field">
-              <label htmlFor="env-cpu">CPU Cores</label>
-              <input
-                id="env-cpu"
-                type="number"
-                step="0.25"
-                min="0.25"
-                max="4"
-                value={reqCpu}
-                onChange={(e) => setReqCpu(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="env-mem">Memory (MB)</label>
-              <input
-                id="env-mem"
-                type="number"
-                min="256"
-                max="2048"
-                value={reqMem}
-                onChange={(e) => setReqMem(e.target.value)}
-              />
-            </div>
+      <div className="workspace-split">
+        <section className="panel">
+          <div className="panel-header">
+            <h2 className="panel-title">
+              <Plus size={17} aria-hidden="true" />
+              <span>Request Ubuntu DinD OS Container</span>
+            </h2>
           </div>
-          <div className="grid-two" style={{ gap: 12 }}>
+          <form onSubmit={handleRequestEnv}>
+            <div className="grid-two" style={{ gap: 12 }}>
+              <div className="field">
+                <label htmlFor="env-cpu">CPU Cores</label>
+                <input
+                  id="env-cpu"
+                  type="number"
+                  step="0.25"
+                  min="0.25"
+                  max="4"
+                  value={reqCpu}
+                  onChange={(e) => setReqCpu(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="env-mem">Memory (MB)</label>
+                <input
+                  id="env-mem"
+                  type="number"
+                  min="256"
+                  max="2048"
+                  value={reqMem}
+                  onChange={(e) => setReqMem(e.target.value)}
+                />
+              </div>
+            </div>
             <div className="field">
               <label htmlFor="env-storage">
                 Storage Target (GB, soft-monitored)
@@ -239,8 +243,6 @@ export default function DeveloperPage() {
                 onChange={(e) => setReqSshKey(e.target.value)}
               />
             </div>
-          </div>
-          <div className="grid-two" style={{ gap: 12 }}>
             <div className="field">
               <label htmlFor="env-retention-mode">Auto-Delete Policy</label>
               <select
@@ -255,178 +257,201 @@ export default function DeveloperPage() {
               </select>
             </div>
             {retentionMode === "months" && (
-              <div className="field">
-                <label htmlFor="env-retention-months">
-                  Auto-Delete After (Months)
-                </label>
-                <input
-                  id="env-retention-months"
-                  type="number"
-                  min="1"
-                  max="120"
-                  required
-                  value={retentionMonths}
-                  onChange={(e) => setRetentionMonths(e.target.value)}
-                />
-              </div>
+              <>
+                <div className="field">
+                  <label htmlFor="env-retention-months">
+                    Auto-Delete After (Months)
+                  </label>
+                  <input
+                    id="env-retention-months"
+                    type="number"
+                    min="1"
+                    max="120"
+                    required
+                    value={retentionMonths}
+                    onChange={(e) => setRetentionMonths(e.target.value)}
+                  />
+                </div>
+                <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
+                  When this timer expires, Ojiver automatically deletes the OS
+                  container, its inner Docker data, routes, and the associated
+                  project.
+                </p>
+              </>
             )}
+            <button
+              className="btn btn-primary"
+              type="submit"
+              style={{ width: "100%" }}
+            >
+              <Server size={15} aria-hidden="true" />
+              <span>Provision Ubuntu DinD Environment</span>
+            </button>
+          </form>
+        </section>
+
+        <section className="panel">
+          <div className="panel-header">
+            <h2 className="panel-title">
+              <Server size={17} aria-hidden="true" />
+              <span>My Environments</span>
+            </h2>
+            <span className="muted">Click an environment to expand routes</span>
           </div>
-          {retentionMode === "months" && (
-            <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
-              When this timer expires, Ojiver automatically deletes the OS
-              container, its inner Docker data, routes, and the associated
-              project.
+          {environments.length === 0 ? (
+            <p className="muted">
+              No environments yet. Use the form on the left to provision an
+              Ubuntu 24.04 DinD container.
             </p>
-          )}
-          <button className="btn btn-primary" type="submit">
-            <Server size={15} aria-hidden="true" />
-            <span>Provision Ubuntu DinD Environment</span>
-          </button>
-        </form>
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Server size={17} aria-hidden="true" />
-            <span>My Environments</span>
-          </h2>
-        </div>
-        {environments.length === 0 ? (
-          <p className="muted">
-            No environments yet. Use the form above to provision an Ubuntu 24.04
-            DinD container.
-          </p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Container / Slug</th>
-                  <th>State</th>
-                  <th>Resources</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {environments.map((env) => (
-                  <tr key={env.id}>
-                    <td>
-                      <div className="mono" style={{ fontWeight: 600 }}>
-                        {env.docker_container_name}
-                      </div>
-                      <div className="mono muted" style={{ fontSize: "0.78rem" }}>
-                        ID: {env.id}
-                      </div>
-                      <div className="muted">{env.profile_id}</div>
-                      {env.ssh_port && (
-                        <div className="mono muted" style={{ fontSize: "0.78rem" }}>
-                          ssh -p {env.ssh_port} dev@127.0.0.1
-                        </div>
-                      )}
-                      {env.failure_message && (
-                        <div className="muted" style={{ color: "var(--danger)" }}>
-                          {env.failure_message}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`status-badge status-${env.state}`}>
-                        {env.state}
-                      </span>
-                    </td>
-                    <td className="mono">
-                      <div>
-                        {env.requested_cpu} vCPU /{" "}
-                        {Math.round(
-                          Number(env.requested_memory_bytes) / (1024 * 1024),
-                        )}{" "}
-                        MB
-                      </div>
-                      <div className="muted" style={{ fontSize: "0.78rem" }}>
-                        {env.expires_at
-                          ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
-                          : "Run forever"}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="actions-row">
-                        {env.state === "READY" && (
-                          <a
-                            className="btn btn-primary btn-sm"
-                            href={`${
-                              tunnel?.running && tunnel.publicUrl
-                                ? tunnel.publicUrl
-                                : "http://127.0.0.1:18080"
-                            }/env/${env.slug}/terminal/`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <Terminal size={14} aria-hidden="true" />
-                            <span>Web Terminal</span>
-                          </a>
-                        )}
-                        <Link
-                          href={`/environments/${env.id}/setup`}
-                          className="btn btn-sm"
-                        >
-                          <BookOpen size={14} aria-hidden="true" />
-                          <span>Info &amp; Setup</span>
-                        </Link>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => setSelectedEnvId(env.id)}
-                        >
-                          <Globe size={14} aria-hidden="true" />
-                          <span>Routes</span>
-                        </button>
-                        {env.state === "STOPPED" || env.state === "FAILED" ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => handleEnvAction(env.id, "start")}
-                          >
-                            <Play size={14} aria-hidden="true" />
-                            <span>Start</span>
-                          </button>
-                        ) : null}
-                        {env.state === "READY" ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => handleEnvAction(env.id, "stop")}
-                          >
-                            <Square size={14} aria-hidden="true" />
-                            <span>Stop</span>
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleEnvAction(env.id, "delete")}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </td>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Container / Slug</th>
+                    <th>State</th>
+                    <th>Resources</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {selectedEnvId && (
-        <EnvironmentRoutesPanel
-          environmentId={selectedEnvId}
-          environmentName={selectedEnv?.docker_container_name}
-          tunnel={tunnel}
-          onError={setError}
-        />
-      )}
+                </thead>
+                <tbody>
+                  {environments.map((env) => {
+                    const isExpanded = selectedEnvId === env.id;
+                    return (
+                      <Fragment key={env.id}>
+                        <tr
+                          className="env-row-clickable"
+                          onClick={() => toggleExpandEnv(env.id)}
+                          aria-expanded={isExpanded}
+                        >
+                          <td>
+                            <div className="mono" style={{ fontWeight: 600 }}>
+                              {env.docker_container_name}
+                            </div>
+                            <div className="mono muted" style={{ fontSize: "0.78rem" }}>
+                              ID: {env.id}
+                            </div>
+                            <div className="muted">{env.profile_id}</div>
+                            {env.ssh_port && (
+                              <div className="mono muted" style={{ fontSize: "0.78rem" }}>
+                                ssh -p {env.ssh_port} dev@127.0.0.1
+                              </div>
+                            )}
+                            {env.failure_message && (
+                              <div className="muted" style={{ color: "var(--danger)" }}>
+                                {env.failure_message}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`status-badge status-${env.state}`}>
+                              {env.state}
+                            </span>
+                          </td>
+                          <td className="mono">
+                            <div>
+                              {env.requested_cpu} vCPU /{" "}
+                              {Math.round(
+                                Number(env.requested_memory_bytes) / (1024 * 1024),
+                              )}{" "}
+                              MB
+                            </div>
+                            <div className="muted" style={{ fontSize: "0.78rem" }}>
+                              {env.expires_at
+                                ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
+                                : "Run forever"}
+                            </div>
+                          </td>
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <div className="actions-row">
+                              {env.state === "READY" && (
+                                <a
+                                  className="btn btn-primary btn-sm"
+                                  href={`${
+                                    tunnel?.running && tunnel.publicUrl
+                                      ? tunnel.publicUrl
+                                      : "http://127.0.0.1:18080"
+                                  }/env/${env.slug}/terminal/`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <Terminal size={14} aria-hidden="true" />
+                                  <span>Web Terminal</span>
+                                </a>
+                              )}
+                              <Link
+                                href={`/environments/${env.id}/setup`}
+                                className="btn btn-sm"
+                              >
+                                <BookOpen size={14} aria-hidden="true" />
+                                <span>Info &amp; Setup</span>
+                              </Link>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isExpanded ? "btn-active" : ""}`}
+                                onClick={() => toggleExpandEnv(env.id)}
+                              >
+                                <Globe size={14} aria-hidden="true" />
+                                <span>Routes</span>
+                                {isExpanded ? (
+                                  <ChevronUp size={14} aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown size={14} aria-hidden="true" />
+                                )}
+                              </button>
+                              {env.state === "STOPPED" || env.state === "FAILED" ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => handleEnvAction(env.id, "start")}
+                                >
+                                  <Play size={14} aria-hidden="true" />
+                                  <span>Start</span>
+                                </button>
+                              ) : null}
+                              {env.state === "READY" ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => handleEnvAction(env.id, "stop")}
+                                >
+                                  <Square size={14} aria-hidden="true" />
+                                  <span>Stop</span>
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => handleEnvAction(env.id, "delete")}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr>
+                            <td colSpan={4} className="env-expanded-cell">
+                              <EnvironmentRoutesPanel
+                                environmentId={env.id}
+                                environmentName={env.docker_container_name}
+                                tunnel={tunnel}
+                                embedded
+                                onError={setError}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
 
       <section className="panel">
         <div className="panel-header">

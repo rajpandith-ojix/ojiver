@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Container, LogIn } from "lucide-react";
+import { AlertCircle, LogIn } from "lucide-react";
 import { useState } from "react";
 import { ojiverApi, type User } from "../lib/api";
 
@@ -37,14 +37,16 @@ export function LoginPanel({
 
   return (
     <main className="shell" style={{ maxWidth: 440, marginTop: 48 }}>
-      <div className="panel">
-        <div className="brand" style={{ marginBottom: 14 }}>
-          <div className="brand-mark" aria-hidden="true">
-            <Container size={18} />
-          </div>
-          <div>
-            <h1 style={{ margin: 0, fontSize: "1.25rem" }}>{title}</h1>
-          </div>
+      <div className="panel" style={{ borderTop: "3px solid var(--accent-bar)" }}>
+        <div style={{ marginBottom: 14 }}>
+          <img
+            src="/ojix-logo.png"
+            alt="OJIX"
+            width={92}
+            height={46}
+            style={{ objectFit: "contain", display: "block", marginBottom: 10 }}
+          />
+          <h1 style={{ margin: 0, fontSize: "1.25rem" }}>{title}</h1>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
           {subtitle}

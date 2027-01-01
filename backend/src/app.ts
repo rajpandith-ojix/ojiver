@@ -138,21 +138,14 @@ export function createApp(deps: AppDependencies) {
          u.role,
          u.status,
          u.created_at,
-         COALESCE(p.projects_count, 0)::int AS projects_count,
-         COALESCE(r.active_routes_count, 0)::int AS active_routes_count
+         COALESCE(e.environments_count, 0)::int AS environments_count
        FROM users u
        LEFT JOIN (
-         SELECT owner_user_id, COUNT(*)::int AS projects_count
-         FROM projects
+         SELECT owner_user_id, COUNT(*)::int AS environments_count
+         FROM environments
+         WHERE state <> 'DELETED'
          GROUP BY owner_user_id
-       ) p ON p.owner_user_id = u.id
-       LEFT JOIN (
-         SELECT e.owner_user_id, COUNT(*)::int AS active_routes_count
-         FROM remote_routes rr
-         JOIN environments e ON e.id = rr.environment_id
-         WHERE rr.state = 'ACTIVE' AND e.state <> 'DELETED'
-         GROUP BY e.owner_user_id
-       ) r ON r.owner_user_id = u.id
+       ) e ON e.owner_user_id = u.id
        ORDER BY u.created_at DESC LIMIT 100`,
     );
     return c.json({ developers: res.rows });

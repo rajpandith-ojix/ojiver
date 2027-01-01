@@ -4,13 +4,18 @@ import {
   Activity,
   AlertCircle,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FolderKanban,
   Globe,
   KeyRound,
   LayoutDashboard,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Search,
   Server,
   ShieldAlert,
   Square,
@@ -22,7 +27,7 @@ import {
   UserX,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   ControlPlaneHeader,
   TunnelStatusBanner,
@@ -76,6 +81,12 @@ export default function AdminPage() {
   const [adminEnvs, setAdminEnvs] = useState<Environment[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [selectedEnvId, setSelectedEnvId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<
+    "environments" | "accounts" | "audit"
+  >("environments");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [envFilter, setEnvFilter] = useState("");
+  const [envStateFilter, setEnvStateFilter] = useState("ALL");
 
   const [newDevName, setNewDevName] = useState("");
   const [newDevEmail, setNewDevEmail] = useState("");
@@ -291,7 +302,27 @@ export default function AdminPage() {
     );
   }
 
-  const selectedEnv = adminEnvs.find((e) => e.id === selectedEnvId);
+  const toggleExpandEnv = (envId: string) => {
+    setSelectedEnvId((prev) => (prev === envId ? null : envId));
+  };
+
+  const visibleDevelopers = adminDevelopers.filter(
+    (dev) => dev.email !== "admin@ojiver.local",
+  );
+  const normalizedFilter = envFilter.trim().toLowerCase();
+  const filteredEnvs = adminEnvs.filter((env) => {
+    if (envStateFilter !== "ALL" && env.state !== envStateFilter) {
+      return false;
+    }
+    if (!normalizedFilter) return true;
+    return (
+      env.docker_container_name.toLowerCase().includes(normalizedFilter) ||
+      env.id.toLowerCase().includes(normalizedFilter) ||
+      env.slug.toLowerCase().includes(normalizedFilter) ||
+      (env.owner_name ?? "").toLowerCase().includes(normalizedFilter) ||
+      (env.owner_email ?? "").toLowerCase().includes(normalizedFilter)
+    );
+  });
 
   return (
     <main className="shell">
@@ -312,60 +343,133 @@ export default function AdminPage() {
 
       <TunnelStatusBanner tunnel={tunnel} />
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <LayoutDashboard size={17} aria-hidden="true" />
-            <span>Cluster &amp; Control Plane Overview</span>
-          </h2>
-        </div>
-        {adminOverview ? (
-          <div className="stat-grid">
-            <div className="stat-card">
-              <div className="stat-icon" aria-hidden="true">
-                <Users size={18} />
-              </div>
-              <div>
-                <div className="muted">Users</div>
-                <div className="stat-value">{adminOverview.usersCount}</div>
-              </div>
+      <div
+        className={`admin-shell ${sidebarOpen ? "" : "admin-shell-collapsed"}`}
+      >
+        <aside className="admin-sidebar" aria-label="Admin sections">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setSidebarOpen((v) => !v)}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            {sidebarOpen && <span>Admin Menu</span>}
+            {sidebarOpen ? (
+              <PanelLeftClose size={16} aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen size={16} aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`sidebar-tab ${activeTab === "environments" ? "sidebar-tab-active" : ""}`}
+            onClick={() => setActiveTab("environments")}
+            title="All Developer Environments"
+          >
+            <Server size={16} aria-hidden="true" />
+            {sidebarOpen && (
+              <>
+                <span>Environments</span>
+                <span className="sidebar-tab-count">{adminEnvs.length}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`sidebar-tab ${activeTab === "accounts" ? "sidebar-tab-active" : ""}`}
+            onClick={() => setActiveTab("accounts")}
+            title="Manage Accounts"
+          >
+            <Users size={16} aria-hidden="true" />
+            {sidebarOpen && (
+              <>
+                <span>Manage Accounts</span>
+                <span className="sidebar-tab-count">
+                  {visibleDevelopers.length}
+                </span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`sidebar-tab ${activeTab === "audit" ? "sidebar-tab-active" : ""}`}
+            onClick={() => setActiveTab("audit")}
+            title="Recent Audit Events"
+          >
+            <Activity size={16} aria-hidden="true" />
+            {sidebarOpen && (
+              <>
+                <span>Audit Events</span>
+                <span className="sidebar-tab-count">
+                  {Math.min(auditEvents.length, 20)}
+                </span>
+              </>
+            )}
+          </button>
+        </aside>
+
+        <div className="admin-main">
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <LayoutDashboard size={17} aria-hidden="true" />
+                <span>Cluster &amp; Control Plane Overview</span>
+              </h2>
             </div>
-            <div className="stat-card">
-              <div className="stat-icon" aria-hidden="true">
-                <FolderKanban size={18} />
-              </div>
-              <div>
-                <div className="muted">Projects</div>
-                <div className="stat-value">{adminOverview.projectsCount}</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" aria-hidden="true">
-                <Globe size={18} />
-              </div>
-              <div>
-                <div className="muted">Active Routes</div>
-                <div className="stat-value">
-                  {adminOverview.activeRoutesCount}
+            {adminOverview ? (
+              <div className="stat-grid">
+                <div className="stat-card">
+                  <div className="stat-icon" aria-hidden="true">
+                    <Users size={18} />
+                  </div>
+                  <div>
+                    <div className="muted">Users</div>
+                    <div className="stat-value">{adminOverview.usersCount}</div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-icon" aria-hidden="true">
+                    <FolderKanban size={18} />
+                  </div>
+                  <div>
+                    <div className="muted">Projects</div>
+                    <div className="stat-value">
+                      {adminOverview.projectsCount}
+                    </div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-icon" aria-hidden="true">
+                    <Globe size={18} />
+                  </div>
+                  <div>
+                    <div className="muted">Active Routes</div>
+                    <div className="stat-value">
+                      {adminOverview.activeRoutesCount}
+                    </div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-icon" aria-hidden="true">
+                    <Server size={18} />
+                  </div>
+                  <div>
+                    <div className="muted">Active Environments</div>
+                    <div className="stat-value">{adminEnvs.length}</div>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon" aria-hidden="true">
-                <Server size={18} />
-              </div>
-              <div>
-                <div className="muted">Active Environments</div>
-                <div className="stat-value">{adminEnvs.length}</div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <p className="muted">Loading overview...</p>
-        )}
-      </section>
+            ) : (
+              <p className="muted">Loading overview...</p>
+            )}
+          </section>
 
-      <section className="panel">
+          {activeTab === "accounts" && (
+            <section className="panel">
         <div className="panel-header">
           <h2 className="panel-title">
             <Users size={17} aria-hidden="true" />
@@ -498,24 +602,20 @@ export default function AdminPage() {
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
-                <th>Projects</th>
-                <th>Active Routes</th>
+                <th>OS Containers</th>
                 <th>Status</th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {adminDevelopers
-                .filter((dev) => dev.email !== "admin@ojiver.local")
-                .map((dev) => (
+              {visibleDevelopers.map((dev) => (
                   <tr key={dev.id}>
                     <td style={{ fontWeight: 500 }}>{dev.display_name}</td>
                     <td className="mono">{dev.email}</td>
                     <td>
                       <span className="role-pill">{dev.role}</span>
                     </td>
-                    <td className="mono">{dev.projects_count ?? 0}</td>
-                    <td className="mono">{dev.active_routes_count ?? 0}</td>
+                    <td className="mono">{dev.environments_count ?? 0}</td>
                     <td>
                       <span
                         className={`status-badge ${dev.status === "ACTIVE" ? "status-READY" : "status-FAILED"}`}
@@ -557,192 +657,309 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
-      </section>
+            </section>
+          )}
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Server size={17} aria-hidden="true" />
-            <span>All Developer Environments</span>
-          </h2>
-        </div>
-        {adminEnvs.length === 0 ? (
-          <p className="muted">No active environments across developers.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Owner</th>
-                  <th>Project</th>
-                  <th>Container</th>
-                  <th>State</th>
-                  <th>Resources</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {adminEnvs.map((env) => (
-                  <tr key={env.id}>
-                    <td>
-                      <div style={{ fontWeight: 500 }}>
-                        {env.owner_name ?? env.owner_user_id}
-                      </div>
-                      {env.owner_email && (
-                        <div className="mono muted" style={{ fontSize: "0.78rem" }}>
-                          {env.owner_email}
-                        </div>
-                      )}
-                    </td>
-                    <td>{env.project_name ?? env.project_id}</td>
-                    <td>
-                      <div className="mono" style={{ fontWeight: 600 }}>
-                        {env.docker_container_name}
-                      </div>
-                      <div className="mono muted" style={{ fontSize: "0.78rem" }}>
-                        ID: {env.id}
-                      </div>
-                      {env.ssh_port && (
-                        <div className="mono muted" style={{ fontSize: "0.78rem" }}>
-                          ssh -p {env.ssh_port} dev@127.0.0.1
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`status-badge status-${env.state}`}>
-                        {env.state}
-                      </span>
-                    </td>
-                    <td className="mono">
-                      <div>
-                        {env.requested_cpu} vCPU /{" "}
-                        {Math.round(
-                          Number(env.requested_memory_bytes) / (1024 * 1024),
-                        )}{" "}
-                        MB
-                      </div>
-                      <div className="muted" style={{ fontSize: "0.78rem" }}>
-                        {env.expires_at
-                          ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
-                          : "Run forever"}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="actions-row">
-                        {env.state === "READY" && (
-                          <a
-                            className="btn btn-primary btn-sm"
-                            href={`${
-                              tunnel?.running && tunnel.publicUrl
-                                ? tunnel.publicUrl
-                                : "http://127.0.0.1:18080"
-                            }/env/${env.slug}/terminal/`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <Terminal size={14} aria-hidden="true" />
-                            <span>Web Terminal</span>
-                          </a>
-                        )}
-                        <Link
-                          href={`/environments/${env.id}/setup`}
-                          className="btn btn-sm"
-                        >
-                          <BookOpen size={14} aria-hidden="true" />
-                          <span>Info &amp; Setup</span>
-                        </Link>
+          {activeTab === "environments" && (
+            <>
+              <section className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">
+                    <Server size={17} aria-hidden="true" />
+                    <span>All Developer Environments</span>
+                  </h2>
+                  <span className="muted">
+                    Showing {filteredEnvs.length} of {adminEnvs.length} — Click an
+                    environment to expand routes
+                  </span>
+                </div>
+
+                <div className="actions-row" style={{ marginBottom: 14 }}>
+                  <div
+                    className="field"
+                    style={{ marginBottom: 0, flex: "1 1 280px" }}
+                  >
+                    <label htmlFor="admin-env-filter">
+                      Filter by Container Name, ID, or Owner
+                    </label>
+                    <div className="actions-row">
+                      <Search
+                        size={16}
+                        color="var(--muted)"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="admin-env-filter"
+                        type="text"
+                        placeholder="e.g. ojiver-env-e39ca349cf9"
+                        value={envFilter}
+                        onChange={(e) => setEnvFilter(e.target.value)}
+                        style={{ flex: 1, minWidth: 200 }}
+                      />
+                      {envFilter && (
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => setSelectedEnvId(env.id)}
+                          onClick={() => setEnvFilter("")}
                         >
-                          <Globe size={14} aria-hidden="true" />
-                          <span>Routes</span>
+                          Clear
                         </button>
-                        {env.state === "STOPPED" || env.state === "FAILED" ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => handleAdminEnvAction(env.id, "start")}
-                          >
-                            <Play size={14} aria-hidden="true" />
-                            <span>Start</span>
-                          </button>
-                        ) : null}
-                        {env.state === "READY" ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => handleAdminEnvAction(env.id, "stop")}
-                          >
-                            <Square size={14} aria-hidden="true" />
-                            <span>Stop</span>
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() =>
-                            handleAdminEnvAction(env.id, "delete")
-                          }
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                      )}
+                    </div>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="admin-env-state-filter">State</label>
+                    <select
+                      id="admin-env-state-filter"
+                      value={envStateFilter}
+                      onChange={(e) => setEnvStateFilter(e.target.value)}
+                    >
+                      <option value="ALL">All states</option>
+                      <option value="READY">READY</option>
+                      <option value="PROVISIONING">PROVISIONING</option>
+                      <option value="STOPPED">STOPPED</option>
+                      <option value="FAILED">FAILED</option>
+                    </select>
+                  </div>
+                </div>
 
-      {selectedEnvId && (
-        <EnvironmentRoutesPanel
-          environmentId={selectedEnvId}
-          environmentName={selectedEnv?.docker_container_name}
-          tunnel={tunnel}
-          onError={setError}
-        />
-      )}
+                {filteredEnvs.length === 0 ? (
+                  <p className="muted">
+                    {adminEnvs.length === 0
+                      ? "No active environments across developers."
+                      : "No environments match your filter."}
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Owner</th>
+                          <th>Container</th>
+                          <th>State</th>
+                          <th>Resources</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredEnvs.map((env) => {
+                          const isExpanded = selectedEnvId === env.id;
+                          return (
+                            <Fragment key={env.id}>
+                              <tr
+                                className="env-row-clickable"
+                                onClick={() => toggleExpandEnv(env.id)}
+                                aria-expanded={isExpanded}
+                              >
+                                <td>
+                                  <div style={{ fontWeight: 500 }}>
+                                    {env.owner_name ?? env.owner_user_id}
+                                  </div>
+                                  {env.owner_email && (
+                                    <div
+                                      className="mono muted"
+                                      style={{ fontSize: "0.78rem" }}
+                                    >
+                                      {env.owner_email}
+                                    </div>
+                                  )}
+                                </td>
+                                <td>
+                                  <div
+                                    className="mono"
+                                    style={{ fontWeight: 600 }}
+                                  >
+                                    {env.docker_container_name}
+                                  </div>
+                                  <div
+                                    className="mono muted"
+                                    style={{ fontSize: "0.78rem" }}
+                                  >
+                                    ID: {env.id}
+                                  </div>
+                                  {env.ssh_port && (
+                                    <div
+                                      className="mono muted"
+                                      style={{ fontSize: "0.78rem" }}
+                                    >
+                                      ssh -p {env.ssh_port} dev@127.0.0.1
+                                    </div>
+                                  )}
+                                </td>
+                                <td>
+                                  <span
+                                    className={`status-badge status-${env.state}`}
+                                  >
+                                    {env.state}
+                                  </span>
+                                </td>
+                                <td className="mono">
+                                  <div>
+                                    {env.requested_cpu} vCPU /{" "}
+                                    {Math.round(
+                                      Number(env.requested_memory_bytes) /
+                                        (1024 * 1024),
+                                    )}{" "}
+                                    MB
+                                  </div>
+                                  <div
+                                    className="muted"
+                                    style={{ fontSize: "0.78rem" }}
+                                  >
+                                    {env.expires_at
+                                      ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
+                                      : "Run forever"}
+                                  </div>
+                                </td>
+                                <td onClick={(e) => e.stopPropagation()}>
+                                  <div className="actions-row">
+                                    {env.state === "READY" && (
+                                      <a
+                                        className="btn btn-primary btn-sm"
+                                        href={`${
+                                          tunnel?.running && tunnel.publicUrl
+                                            ? tunnel.publicUrl
+                                            : "http://127.0.0.1:18080"
+                                        }/env/${env.slug}/terminal/`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        <Terminal
+                                          size={14}
+                                          aria-hidden="true"
+                                        />
+                                        <span>Web Terminal</span>
+                                      </a>
+                                    )}
+                                    <Link
+                                      href={`/environments/${env.id}/setup`}
+                                      className="btn btn-sm"
+                                    >
+                                      <BookOpen size={14} aria-hidden="true" />
+                                      <span>Info &amp; Setup</span>
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      className={`btn btn-sm ${isExpanded ? "btn-active" : ""}`}
+                                      onClick={() => toggleExpandEnv(env.id)}
+                                    >
+                                      <Globe size={14} aria-hidden="true" />
+                                      <span>Routes</span>
+                                      {isExpanded ? (
+                                        <ChevronUp
+                                          size={14}
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <ChevronDown
+                                          size={14}
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                    </button>
+                                    {env.state === "STOPPED" ||
+                                    env.state === "FAILED" ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={() =>
+                                          handleAdminEnvAction(env.id, "start")
+                                        }
+                                      >
+                                        <Play size={14} aria-hidden="true" />
+                                        <span>Start</span>
+                                      </button>
+                                    ) : null}
+                                    {env.state === "READY" ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm"
+                                        onClick={() =>
+                                          handleAdminEnvAction(env.id, "stop")
+                                        }
+                                      >
+                                        <Square size={14} aria-hidden="true" />
+                                        <span>Stop</span>
+                                      </button>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      className="btn btn-danger btn-sm"
+                                      onClick={() =>
+                                        handleAdminEnvAction(env.id, "delete")
+                                      }
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                      <span>Delete</span>
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr>
+                                  <td colSpan={5} className="env-expanded-cell">
+                                    <EnvironmentRoutesPanel
+                                      environmentId={env.id}
+                                      environmentName={
+                                        env.docker_container_name
+                                      }
+                                      tunnel={tunnel}
+                                      embedded
+                                      onError={setError}
+                                    />
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">
-            <Activity size={17} aria-hidden="true" />
-            <span>Recent Audit Events</span>
-          </h2>
-          <span className="muted">Auto-expires after 3 days</span>
+          {activeTab === "audit" && (
+            <section className="panel">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Activity size={17} aria-hidden="true" />
+                  <span>Recent Audit Events</span>
+                </h2>
+                <span className="muted">Auto-expires after 3 days</span>
+              </div>
+              {auditEvents.length === 0 ? (
+                <p className="muted">No audit events recorded yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Action</th>
+                        <th>Resource</th>
+                        <th>Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditEvents.slice(0, 20).map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="mono">{ev.action}</td>
+                          <td className="mono">
+                            {ev.resource_type}:{ev.resource_id}
+                          </td>
+                          <td className="muted">{ev.created_at}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
         </div>
-        {auditEvents.length === 0 ? (
-          <p className="muted">No audit events recorded yet.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Resource</th>
-                  <th>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditEvents.slice(0, 20).map((ev) => (
-                  <tr key={ev.id}>
-                    <td className="mono">{ev.action}</td>
-                    <td className="mono">
-                      {ev.resource_type}:{ev.resource_id}
-                    </td>
-                    <td className="muted">{ev.created_at}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      </div>
 
       {deleteTarget && (
         <div

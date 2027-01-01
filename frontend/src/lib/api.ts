@@ -69,8 +69,7 @@ export interface DeveloperSummary {
   role: "ADMIN" | "DEVELOPER";
   status: "ACTIVE" | "DISABLED";
   created_at: string;
-  projects_count?: number;
-  active_routes_count?: number;
+  environments_count?: number;
 }
 
 export interface AdminOverview {
