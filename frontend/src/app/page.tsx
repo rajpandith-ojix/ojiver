@@ -413,6 +413,9 @@ export default function HomePage() {
                       <tr key={env.id}>
                         <td>
                           <div className="mono">{env.docker_container_name}</div>
+                          <div className="mono muted" style={{ fontSize: "0.8rem" }}>
+                            ID: {env.id}
+                          </div>
                           <div className="muted">{env.profile_id}</div>
                           {env.ssh_port && (
                             <div className="mono muted" style={{ fontSize: "0.8rem" }}>

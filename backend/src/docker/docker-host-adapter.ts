@@ -6,6 +6,7 @@ import {
   type CreateEnvironmentSpec,
   type EnvironmentHealthStatus,
   type EnvironmentRuntimeState,
+  type ExecOptions,
   type ExecResult,
 } from "./types.js";
 
@@ -230,6 +231,7 @@ export class DockerHostAdapter {
     environmentId: string,
     cmd: string[],
     user = "dev",
+    options?: ExecOptions,
   ): Promise<ExecResult> {
     const container = await this.getVerifiedManagedContainer(environmentId);
     const exec = await container.exec({
@@ -244,14 +246,53 @@ export class DockerHostAdapter {
     const stderrStream = new PassThrough();
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    const maxOutputBytes = options?.maxOutputBytes ?? 1024 * 1024;
+    let totalBytes = 0;
+    let truncated = false;
 
-    stdoutStream.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    stderrStream.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    const collectChunk = (target: Buffer[]) => (chunk: Buffer) => {
+      if (totalBytes >= maxOutputBytes) {
+        truncated = true;
+        return;
+      }
+      const remaining = maxOutputBytes - totalBytes;
+      if (chunk.length > remaining) {
+        target.push(chunk.subarray(0, remaining));
+        totalBytes += remaining;
+        truncated = true;
+        return;
+      }
+      target.push(chunk);
+      totalBytes += chunk.length;
+    };
+
+    stdoutStream.on("data", collectChunk(stdoutChunks));
+    stderrStream.on("data", collectChunk(stderrChunks));
 
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = options?.timeoutMs
+        ? setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            stream.destroy();
+            reject(new Error(`Command timed out after ${options.timeoutMs}ms`));
+          }, options.timeoutMs)
+        : undefined;
+
       this.docker.modem.demuxStream(stream, stdoutStream, stderrStream);
-      stream.on("end", resolve);
-      stream.on("error", reject);
+      stream.on("end", () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve();
+      });
+      stream.on("error", (err: Error) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        reject(err);
+      });
     });
 
     const inspectData = await exec.inspect();
@@ -259,6 +300,7 @@ export class DockerHostAdapter {
       exitCode: inspectData.ExitCode ?? -1,
       stdout: Buffer.concat(stdoutChunks).toString("utf8"),
       stderr: Buffer.concat(stderrChunks).toString("utf8"),
+      ...(truncated ? { truncated: true } : {}),
     };
   }
 

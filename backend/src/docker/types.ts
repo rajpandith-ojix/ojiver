@@ -65,8 +65,14 @@ export interface EnvironmentRuntimeState {
   createdAt: string;
 }
 
+export interface ExecOptions {
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+}
+
 export interface ExecResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  truncated?: boolean;
 }

@@ -20,6 +20,7 @@ All endpoints are proposals; refine before implementation. Prefix: `/api/v1`.
 - `POST /environments/{environment_id}/start`
 - `POST /environments/{environment_id}/stop`
 - `POST /environments/{environment_id}/restart`
+- `POST /environments/{environment_id}/exec` — execute a shell command (`bash -lc`) as `dev` inside a `READY` environment (returns `{ exitCode, stdout, stderr, truncated? }`).
 - `DELETE /environments/{environment_id}`
 
 Example create request:

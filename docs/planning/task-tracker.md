@@ -17,6 +17,7 @@ Statuses: `Not Started`, `In Progress`, `Blocked`, `In Review`, `Completed`.
 | OJ-011 | Integrate Cloudflare Quick Tunnel for development | Completed | OJ-010 | `cloudflared-quick` (`cloudflare/cloudflared:2025.2.0`) in `docker-compose.yml`, `TunnelService` + `/api/v1/tunnel/status`; live Quick Tunnel reached Caddy gateway (`404` on unmapped root); `tunnel-service.unit.test.ts` passed |
 | OJ-012 | Implement admin/developer frontend | Completed | OJ-008, OJ-009 | Next.js 15 App Router frontend (`frontend/`) with Sign In, Developer Workspace, Route Manager, and Admin Overview; `tsc --noEmit` and `next build` passed |
 | OJ-013 | Security review and pilot | Completed | OJ-011, OJ-012 | `backend/tests/security-pilot.integration.test.ts` + full suite passed (10/10 files, 18/18 tests): two-developer pilot on `:3000`, cross-dev 403, no host socket, no 2375/2376 TCP exposure, secret redaction |
+| OJ-014 | Authenticated environment exec endpoint for CI/CD scripts | Completed | OJ-009 | `POST /api/v1/environments/:environmentId/exec` with ownership checks, `READY` state guard, `dev`-only execution, timeout (`timeoutMs`) & 1 MiB output cap, audit metadata without raw command logging; `environment-exec.integration.test.ts` passed |
 
 ## Update rules
 

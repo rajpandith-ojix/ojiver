@@ -6,6 +6,7 @@ import {
   type AuthenticatedUser,
 } from "../auth/auth-service.js";
 import { DockerHostAdapter } from "../docker/docker-host-adapter.js";
+import type { ExecResult } from "../docker/types.js";
 import type { AuditService } from "./audit-service.js";
 
 export type EnvironmentState =
@@ -327,6 +328,61 @@ export class EnvironmentService {
       resourceId: environmentId,
     });
     return res.rows[0]!;
+  }
+
+  async execInEnvironment(
+    actor: AuthenticatedUser,
+    environmentId: string,
+    input: { command: string; timeoutMs?: number },
+  ): Promise<ExecResult> {
+    const env = await this.getEnvironment(actor, environmentId);
+    if (env.state !== "READY") {
+      throw new DomainError(
+        409,
+        "ENVIRONMENT_NOT_READY",
+        "Commands can only be executed in READY environments",
+      );
+    }
+
+    const timeoutMs = input.timeoutMs ?? 60_000;
+    try {
+      const result = await this.dockerAdapter.execInEnvironment(
+        env.slug,
+        ["bash", "-lc", input.command],
+        "dev",
+        { timeoutMs },
+      );
+
+      await this.auditService.record({
+        actorUserId: actor.id,
+        action: "ENVIRONMENT_EXEC",
+        resourceType: "environment",
+        resourceId: environmentId,
+        metadata: {
+          commandLength: input.command.length,
+          exitCode: result.exitCode,
+          truncated: Boolean(result.truncated),
+        },
+      });
+
+      return result;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Command execution failed";
+      if (message.includes("timed out")) {
+        await this.auditService.record({
+          actorUserId: actor.id,
+          action: "ENVIRONMENT_EXEC_TIMEOUT",
+          resourceType: "environment",
+          resourceId: environmentId,
+          metadata: {
+            commandLength: input.command.length,
+            timeoutMs,
+          },
+        });
+        throw new DomainError(504, "EXEC_TIMEOUT", message);
+      }
+      throw err;
+    }
   }
 
   private async getByIdInternal(environmentId: string): Promise<EnvironmentRecord> {

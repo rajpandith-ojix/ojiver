@@ -12,6 +12,11 @@ const RequestEnvironmentSchema = z.object({
   sshPublicKey: z.string().optional(),
 });
 
+const ExecEnvironmentSchema = z.object({
+  command: z.string().trim().min(1).max(16384),
+  timeoutMs: z.number().int().min(1000).max(300000).default(60000),
+});
+
 const UuidSchema = z.string().uuid();
 
 export function createEnvironmentRoutes(
@@ -126,6 +131,38 @@ export function createEnvironmentRoutes(
     } catch (err) {
       if (err instanceof DomainError) {
         return c.json({ error: err.code, message: err.message }, err.statusCode as 409);
+      }
+      throw err;
+    }
+  });
+
+  router.post("/:environmentId/exec", async (c) => {
+    const id = c.req.param("environmentId");
+    if (!UuidSchema.safeParse(id).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment ID" }, 400);
+    }
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = ExecEnvironmentSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: "VALIDATION_ERROR", message: "Invalid exec command payload" },
+        400,
+      );
+    }
+
+    try {
+      const result = await envService.execInEnvironment(c.get("user"), id, {
+        command: parsed.data.command,
+        timeoutMs: parsed.data.timeoutMs,
+      });
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof DomainError) {
+        return c.json(
+          { error: err.code, message: err.message },
+          err.statusCode as 404 | 403 | 409 | 504,
+        );
       }
       throw err;
     }

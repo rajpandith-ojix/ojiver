@@ -180,3 +180,22 @@ Completed security threat tests and two-developer end-to-end pilot (`backend/tes
 ### Verification
 - `cd backend; npm run typecheck; npm test` — 10 test files passed, 18 tests passed (`19.44s`).
 - `cd frontend; npm run typecheck; npm run build` — exited 0 (`next build` 4/4 static pages).
+
+## 2027-01-01 — `OJ-014` Completed
+
+### Summary
+Added authenticated `POST /api/v1/environments/:environmentId/exec` endpoint so CI/CD scripts can execute deployment commands inside `READY` environments over HTTPS/Tunnel without relying on `ttyd` WebSockets. Commands run as `dev` via `bash -lc` with ownership enforcement, `READY` state validation, configurable `timeoutMs` (1s–300s, default 60s), a 1 MiB output cap, and audit logging that omits raw command text.
+
+### Files changed
+- `backend/src/docker/types.ts`
+- `backend/src/docker/docker-host-adapter.ts`
+- `backend/src/services/environment-service.ts`
+- `backend/src/routes/environment-routes.ts`
+- `backend/tests/environment-exec.integration.test.ts`
+- `docs/api/api-contract.md`
+- `docs/planning/task-tracker.md`
+- `docs/planning/session-log.md`
+
+### Verification
+- `cd backend; npm run typecheck; npm run build` — exited 0.
+- `cd backend; npx vitest run tests/docker-host-adapter.unit.test.ts tests/tunnel-service.unit.test.ts tests/auth-ownership.integration.test.ts tests/environment-exec.integration.test.ts` — 4 test files passed, 11 tests passed.
