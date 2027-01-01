@@ -57,7 +57,13 @@ export function EnvironmentRoutesPanel({
   };
 
   const handleRemoveRoute = async (routeId: string) => {
-    if (!window.confirm("Remove this route from the Caddy gateway?")) return;
+    if (
+      !window.confirm(
+        "Remove this application and its Caddy route? This will stop and delete the app inside the OS container and unpublish its URL.",
+      )
+    ) {
+      return;
+    }
     onError(null);
     try {
       await ojiverApi.removeRoute(routeId);

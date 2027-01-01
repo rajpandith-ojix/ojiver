@@ -29,7 +29,9 @@ export function createApp(deps: AppDependencies) {
   const authService = new AuthService(deps.pool, deps.jwtSecret);
   const auditService = new AuditService(deps.pool);
   const dockerAdapter = deps.dockerAdapter ?? new DockerHostAdapter();
-  const routeService = new GatewayRouteService(deps.pool, auditService);
+  const routeService = new GatewayRouteService(deps.pool, auditService, {
+    dockerAdapter,
+  });
   const envService = new EnvironmentService(
     deps.pool,
     dockerAdapter,
@@ -74,6 +76,15 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/v1/tunnel/status", requireAuth, async (c) => {
     const status = await tunnelService.getStatus();
     return c.json({ tunnel: status });
+  });
+
+  app.get("/api/v1/audit-events", requireAuth, async (c) => {
+    const user = c.get("user");
+    const events =
+      user.role === "ADMIN"
+        ? await auditService.listRecent(100)
+        : await auditService.listRecentForUser(user.id, 100);
+    return c.json({ events });
   });
 
   app.route("/api/v1/auth", createAuthRoutes(authService, auditService));

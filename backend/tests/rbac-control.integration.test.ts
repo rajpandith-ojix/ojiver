@@ -141,6 +141,17 @@ describe("RBAC control: admin user provisioning, cross-developer isolation, and 
     });
     expect(devListUsersAttempt.status).toBe(403);
 
+    // Developers can view their own audit events but not another developer's
+    const devAAuditRes = await app.request("/api/v1/audit-events", {
+      headers: { authorization: `Bearer ${devAToken}` },
+    });
+    expect(devAAuditRes.status).toBe(200);
+    const devAAudit = (await devAAuditRes.json()) as {
+      events: Array<{ resource_id: string }>;
+    };
+    expect(devAAudit.events.some((e) => e.resource_id === devA.id)).toBe(true);
+    expect(devAAudit.events.some((e) => e.resource_id === devB.id)).toBe(false);
+
     // Seed an environment + route owned by Dev A
     const projRes = await pool.query<{ id: string }>(
       "INSERT INTO projects (owner_user_id, name) VALUES ($1, $2) RETURNING id",

@@ -89,4 +89,36 @@ export class AuditService {
     );
     return res.rows;
   }
+
+  async listRecentForUser(userId: string, limit = 50): Promise<
+    Array<{
+      id: string;
+      actor_user_id: string | null;
+      action: string;
+      resource_type: string;
+      resource_id: string;
+      metadata: Record<string, unknown>;
+      created_at: string;
+    }>
+  > {
+    await this.purgeExpired();
+    const safeLimit = Math.min(Math.max(1, limit), 200);
+    const res = await this.pool.query(
+      `SELECT id, actor_user_id, action, resource_type, resource_id, metadata, created_at
+       FROM audit_events
+       WHERE actor_user_id = $1
+          OR (
+            resource_type = 'environment'
+            AND resource_id IN (SELECT id::text FROM environments WHERE owner_user_id = $1)
+          )
+          OR (
+            resource_type = 'project'
+            AND resource_id IN (SELECT id::text FROM projects WHERE owner_user_id = $1)
+          )
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [userId, safeLimit],
+    );
+    return res.rows;
+  }
 }

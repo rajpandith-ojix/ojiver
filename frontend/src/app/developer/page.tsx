@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   AlertCircle,
   BookOpen,
   Globe,
@@ -21,6 +22,7 @@ import { EnvironmentRoutesPanel } from "../../components/EnvironmentRoutesPanel"
 import { LoginPanel } from "../../components/LoginPanel";
 import {
   ojiverApi,
+  type AuditEvent,
   type Environment,
   type TunnelStatus,
   type User,
@@ -33,6 +35,7 @@ export default function DeveloperPage() {
 
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [tunnel, setTunnel] = useState<TunnelStatus | null>(null);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [selectedEnvId, setSelectedEnvId] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -40,19 +43,23 @@ export default function DeveloperPage() {
   const [reqMem, setReqMem] = useState("768");
   const [reqStorage, setReqStorage] = useState("10");
   const [reqSshKey, setReqSshKey] = useState("");
+  const [retentionMode, setRetentionMode] = useState<"forever" | "months">("forever");
+  const [retentionMonths, setRetentionMonths] = useState("1");
 
   const loadWorkspace = useCallback(async (currentUser: User) => {
     setDataLoading(true);
     setError(null);
     try {
-      const [envData, tunnelData] = await Promise.all([
+      const [envData, tunnelData, auditData] = await Promise.all([
         ojiverApi.listEnvironments(),
         ojiverApi.tunnelStatus(),
+        ojiverApi.listAuditEvents(),
       ]);
       setEnvironments(
         envData.environments.filter((e) => e.owner_user_id === currentUser.id),
       );
       setTunnel(tunnelData.tunnel);
+      setAuditEvents(auditData.events);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load workspace");
     } finally {
@@ -90,6 +97,8 @@ export default function DeveloperPage() {
         memoryMb: Number(reqMem),
         storageGb: Number(reqStorage),
         ...(reqSshKey.trim() ? { sshPublicKey: reqSshKey.trim() } : {}),
+        autoDeleteMonths:
+          retentionMode === "months" ? Number(retentionMonths) : null,
       });
       setReqSshKey("");
       await loadWorkspace(user);
@@ -231,6 +240,44 @@ export default function DeveloperPage() {
               />
             </div>
           </div>
+          <div className="grid-two" style={{ gap: 12 }}>
+            <div className="field">
+              <label htmlFor="env-retention-mode">Auto-Delete Policy</label>
+              <select
+                id="env-retention-mode"
+                value={retentionMode}
+                onChange={(e) =>
+                  setRetentionMode(e.target.value as "forever" | "months")
+                }
+              >
+                <option value="forever">Run Forever</option>
+                <option value="months">Auto-delete after months</option>
+              </select>
+            </div>
+            {retentionMode === "months" && (
+              <div className="field">
+                <label htmlFor="env-retention-months">
+                  Auto-Delete After (Months)
+                </label>
+                <input
+                  id="env-retention-months"
+                  type="number"
+                  min="1"
+                  max="120"
+                  required
+                  value={retentionMonths}
+                  onChange={(e) => setRetentionMonths(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+          {retentionMode === "months" && (
+            <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
+              When this timer expires, Ojiver automatically deletes the OS
+              container, its inner Docker data, routes, and the associated
+              project.
+            </p>
+          )}
           <button className="btn btn-primary" type="submit">
             <Server size={15} aria-hidden="true" />
             <span>Provision Ubuntu DinD Environment</span>
@@ -289,11 +336,18 @@ export default function DeveloperPage() {
                       </span>
                     </td>
                     <td className="mono">
-                      {env.requested_cpu} vCPU /{" "}
-                      {Math.round(
-                        Number(env.requested_memory_bytes) / (1024 * 1024),
-                      )}{" "}
-                      MB
+                      <div>
+                        {env.requested_cpu} vCPU /{" "}
+                        {Math.round(
+                          Number(env.requested_memory_bytes) / (1024 * 1024),
+                        )}{" "}
+                        MB
+                      </div>
+                      <div className="muted" style={{ fontSize: "0.78rem" }}>
+                        {env.expires_at
+                          ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
+                          : "Run forever"}
+                      </div>
                     </td>
                     <td>
                       <div className="actions-row">
@@ -373,6 +427,42 @@ export default function DeveloperPage() {
           onError={setError}
         />
       )}
+
+      <section className="panel">
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <Activity size={17} aria-hidden="true" />
+            <span>Recent Audit Events</span>
+          </h2>
+          <span className="muted">Auto-expires after 3 days</span>
+        </div>
+        {auditEvents.length === 0 ? (
+          <p className="muted">No audit events recorded yet.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Action</th>
+                  <th>Resource</th>
+                  <th>Timestamp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditEvents.slice(0, 20).map((ev) => (
+                  <tr key={ev.id}>
+                    <td className="mono">{ev.action}</td>
+                    <td className="mono">
+                      {ev.resource_type}:{ev.resource_id}
+                    </td>
+                    <td className="muted">{ev.created_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </main>
   );
 }

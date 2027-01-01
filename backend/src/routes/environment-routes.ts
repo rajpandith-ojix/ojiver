@@ -10,6 +10,7 @@ const RequestEnvironmentSchema = z.object({
   memoryMb: z.number().int().min(256).max(2048).default(1024),
   storageGb: z.number().int().min(1).max(50).default(10),
   sshPublicKey: z.string().optional(),
+  autoDeleteMonths: z.number().int().min(1).max(120).nullable().optional(),
 });
 
 const ExecEnvironmentSchema = z.object({
@@ -46,6 +47,9 @@ export function createEnvironmentRoutes(
           memoryMb: parsed.data.memoryMb,
           storageGb: parsed.data.storageGb,
           ...(parsed.data.sshPublicKey ? { sshPublicKey: parsed.data.sshPublicKey } : {}),
+          ...(parsed.data.autoDeleteMonths !== undefined
+            ? { autoDeleteMonths: parsed.data.autoDeleteMonths }
+            : {}),
         },
       );
 

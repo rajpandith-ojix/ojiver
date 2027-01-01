@@ -8,10 +8,13 @@ const pool = createPool();
 
 async function main() {
   await runMigrations(pool);
-  const { app, authService, auditService, routeService } = createApp({ pool });
+  const { app, authService, auditService, envService, routeService } = createApp({ pool });
 
   await auditService.purgeExpired().catch((err) => {
     console.warn("Initial audit cleanup skipped:", err instanceof Error ? err.message : err);
+  });
+  await envService.purgeExpiredEnvironments().catch((err) => {
+    console.warn("Initial expired environment cleanup skipped:", err instanceof Error ? err.message : err);
   });
 
   const auditCleanupTimer = setInterval(() => {
@@ -20,6 +23,13 @@ async function main() {
     });
   }, 60 * 60 * 1000);
   auditCleanupTimer.unref();
+
+  const envRetentionTimer = setInterval(() => {
+    void envService.purgeExpiredEnvironments().catch((err) => {
+      console.warn("Periodic environment retention cleanup failed:", err instanceof Error ? err.message : err);
+    });
+  }, 15 * 60 * 1000);
+  envRetentionTimer.unref();
 
   await routeService.syncCaddyRoutes().catch((err) => {
     console.warn("Initial Caddy route sync skipped:", err instanceof Error ? err.message : err);

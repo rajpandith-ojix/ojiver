@@ -306,6 +306,14 @@ export default function EnvironmentSetupPage() {
                       MB RAM
                     </td>
                   </tr>
+                  <tr>
+                    <th>Retention Policy</th>
+                    <td className="mono">
+                      {env.expires_at
+                        ? `Auto-deletes on ${new Date(env.expires_at).toLocaleString()} (${env.auto_delete_months ?? "?"} month(s)) — also deletes its project`
+                        : "Run forever"}
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>

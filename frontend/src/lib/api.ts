@@ -38,6 +38,8 @@ export interface Environment {
   requested_storage_bytes: string;
   failure_message: string | null;
   ssh_port?: number | null;
+  auto_delete_months?: number | null;
+  expires_at?: string | null;
   created_at: string;
   owner_name?: string;
   owner_email?: string;
@@ -158,6 +160,7 @@ export const ojiverApi = {
     memoryMb: number;
     storageGb: number;
     sshPublicKey?: string;
+    autoDeleteMonths?: number | null;
   }) =>
     apiFetch<{ environment_id: string }>("/environments", {
       method: "POST",
@@ -179,6 +182,7 @@ export const ojiverApi = {
   removeRoute: (routeId: string) =>
     apiFetch<{ ok: boolean }>(`/routes/${routeId}`, { method: "DELETE" }),
   tunnelStatus: () => apiFetch<{ tunnel: TunnelStatus }>("/tunnel/status"),
+  listAuditEvents: () => apiFetch<{ events: AuditEvent[] }>("/audit-events"),
   adminOverview: () => apiFetch<{ overview: AdminOverview }>("/admin/overview"),
   adminDevelopers: () => apiFetch<{ developers: DeveloperSummary[] }>("/admin/developers"),
   createDeveloper: (payload: {

@@ -45,6 +45,11 @@ export interface EnvironmentRecord {
   failure_code: string | null;
   failure_message: string | null;
   ssh_port?: number | null;
+  owner_name?: string;
+  owner_email?: string;
+  project_name?: string;
+  auto_delete_months?: number | null;
+  expires_at?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -124,6 +129,7 @@ export class EnvironmentService {
       memoryMb: number;
       storageGb: number;
       sshPublicKey?: string;
+      autoDeleteMonths?: number | null;
     },
   ): Promise<{ environment: EnvironmentRecord; operationId: string }> {
     let project: { id: string; owner_user_id: string };
@@ -166,12 +172,19 @@ export class EnvironmentService {
     const memoryBytes = BigInt(input.memoryMb) * 1024n * 1024n;
     const storageBytes = BigInt(input.storageGb) * 1024n * 1024n * 1024n;
 
+    const autoDeleteMonths = input.autoDeleteMonths ?? null;
+
     const res = await this.pool.query<EnvironmentRecord>(
       `INSERT INTO environments (
          slug, owner_user_id, project_id, profile_id,
          docker_container_name, state, requested_cpu,
-         requested_memory_bytes, requested_storage_bytes
-       ) VALUES ($1, $2, $3, $4, $5, 'REQUESTED', $6, $7, $8)
+         requested_memory_bytes, requested_storage_bytes,
+         auto_delete_months, expires_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, 'REQUESTED', $6, $7, $8,
+         $9::int,
+         CASE WHEN $9::int IS NULL THEN NULL ELSE NOW() + ($9::int * INTERVAL '1 month') END
+       )
        RETURNING *`,
       [
         slug,
@@ -182,6 +195,7 @@ export class EnvironmentService {
         input.cpuCores,
         memoryBytes.toString(),
         storageBytes.toString(),
+        autoDeleteMonths,
       ],
     );
     const env = res.rows[0]!;
@@ -389,6 +403,72 @@ export class EnvironmentService {
       }
       throw err;
     }
+  }
+
+  async purgeExpiredEnvironments(): Promise<number> {
+    const expired = await this.pool.query<{
+      id: string;
+      owner_user_id: string;
+      project_id: string;
+      auto_delete_months: number | null;
+    }>(
+      `SELECT id, owner_user_id, project_id, auto_delete_months
+       FROM environments
+       WHERE expires_at IS NOT NULL AND expires_at <= NOW() AND state <> 'DELETED'`,
+    );
+
+    let purgedCount = 0;
+    for (const row of expired.rows) {
+      const systemActor: AuthenticatedUser = {
+        id: row.owner_user_id,
+        displayName: "System Retention",
+        email: "system@ojiver.local",
+        role: "ADMIN",
+        status: "ACTIVE",
+      };
+      await this.deleteEnvironment(systemActor, row.id);
+
+      const remaining = await this.pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM environments
+         WHERE project_id = $1 AND state <> 'DELETED'`,
+        [row.project_id],
+      );
+      let projectDeleted = false;
+      if (Number(remaining.rows[0]?.count ?? 0) === 0) {
+        const client = await this.pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query(
+            "DELETE FROM environments WHERE project_id = $1 AND state = 'DELETED'",
+            [row.project_id],
+          );
+          await client.query("DELETE FROM projects WHERE id = $1", [row.project_id]);
+          await client.query("COMMIT");
+          projectDeleted = true;
+        } catch (err) {
+          await client.query("ROLLBACK");
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
+
+      await this.auditService.record({
+        actorUserId: null,
+        action: "ENVIRONMENT_AUTO_DELETED",
+        resourceType: "environment",
+        resourceId: row.id,
+        metadata: {
+          projectId: row.project_id,
+          projectDeleted,
+          autoDeleteMonths: row.auto_delete_months,
+        },
+      });
+      purgedCount += 1;
+    }
+
+    return purgedCount;
   }
 
   private async getByIdInternal(environmentId: string): Promise<EnvironmentRecord> {

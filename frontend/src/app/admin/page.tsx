@@ -614,11 +614,18 @@ export default function AdminPage() {
                       </span>
                     </td>
                     <td className="mono">
-                      {env.requested_cpu} vCPU /{" "}
-                      {Math.round(
-                        Number(env.requested_memory_bytes) / (1024 * 1024),
-                      )}{" "}
-                      MB
+                      <div>
+                        {env.requested_cpu} vCPU /{" "}
+                        {Math.round(
+                          Number(env.requested_memory_bytes) / (1024 * 1024),
+                        )}{" "}
+                        MB
+                      </div>
+                      <div className="muted" style={{ fontSize: "0.78rem" }}>
+                        {env.expires_at
+                          ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
+                          : "Run forever"}
+                      </div>
                     </td>
                     <td>
                       <div className="actions-row">

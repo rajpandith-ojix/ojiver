@@ -23,6 +23,7 @@ export interface RemoteRouteRecord {
 
 export class GatewayRouteService {
   private readonly docker: Docker;
+  private readonly dockerAdapter: DockerHostAdapter;
   private readonly caddyAdminUrl: string;
   private readonly gatewayContainerName: string;
 
@@ -33,6 +34,7 @@ export class GatewayRouteService {
       caddyAdminUrl?: string;
       gatewayContainerName?: string;
       dockerClient?: Docker;
+      dockerAdapter?: DockerHostAdapter;
     },
   ) {
     this.caddyAdminUrl =
@@ -45,6 +47,7 @@ export class GatewayRouteService {
       "ojiver-caddy";
     this.docker =
       options?.dockerClient ?? new Docker(DockerHostAdapter.defaultDockerOptions());
+    this.dockerAdapter = options?.dockerAdapter ?? new DockerHostAdapter();
   }
 
   async listRoutes(
@@ -163,11 +166,24 @@ export class GatewayRouteService {
   ): Promise<void> {
     const res = await this.pool.query<{
       id: string;
+      application_id: string | null;
+      app_name: string | null;
+      internal_port: number | null;
+      slug: string;
+      env_state: string;
       owner_user_id: string;
     }>(
-      `SELECT r.id, e.owner_user_id
+      `SELECT
+         r.id,
+         r.application_id,
+         a.name AS app_name,
+         a.internal_port,
+         e.slug,
+         e.state AS env_state,
+         e.owner_user_id
        FROM remote_routes r
        JOIN environments e ON e.id = r.environment_id
+       LEFT JOIN applications a ON a.id = r.application_id
        WHERE r.id = $1 AND r.state <> 'DELETED'`,
       [routeId],
     );
@@ -179,10 +195,42 @@ export class GatewayRouteService {
       throw new DomainError(403, "FORBIDDEN", "Access denied");
     }
 
+    let applicationDeleted = false;
+    if (
+      row.env_state === "READY" &&
+      row.app_name &&
+      row.app_name !== "terminal"
+    ) {
+      const safeName = row.app_name.replace(/[^a-z0-9-]/gi, "");
+      const safePort = Number(row.internal_port);
+      const portCleanup =
+        Number.isInteger(safePort) && safePort > 0
+          ? `docker ps -q --filter "publish=${safePort}" | xargs -r docker rm -f 2>/dev/null || true; `
+          : "";
+      await this.dockerAdapter
+        .execInEnvironment(
+          row.slug,
+          [
+            "bash",
+            "-lc",
+            `docker rm -f "${safeName}" 2>/dev/null || true; ${portCleanup}rm -rf "$HOME/apps/${safeName}" 2>/dev/null || true`,
+          ],
+          "dev",
+        )
+        .catch(() => undefined);
+      applicationDeleted = true;
+    }
+
     await this.pool.query(
       `UPDATE remote_routes SET state = 'DELETED', updated_at = NOW() WHERE id = $1`,
       [routeId],
     );
+    if (row.application_id) {
+      await this.pool.query(
+        `UPDATE applications SET state = 'DELETED', updated_at = NOW() WHERE id = $1`,
+        [row.application_id],
+      );
+    }
 
     await this.syncCaddyRoutes();
 
@@ -191,6 +239,10 @@ export class GatewayRouteService {
       action: "ROUTE_REMOVED",
       resourceType: "remote_route",
       resourceId: routeId,
+      metadata: {
+        appName: row.app_name,
+        applicationDeleted,
+      },
     });
   }
 
