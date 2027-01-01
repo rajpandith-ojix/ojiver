@@ -4,4 +4,4 @@ dist/
 .env
 backups/
 *.log
-demo-backend
+demo-backend/
