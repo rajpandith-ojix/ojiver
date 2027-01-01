@@ -8,6 +8,7 @@ import {
 import { DockerHostAdapter } from "../docker/docker-host-adapter.js";
 import type { ExecResult } from "../docker/types.js";
 import type { AuditService } from "./audit-service.js";
+import type { ResourceLimitService } from "./resource-limit-service.js";
 
 export type EnvironmentState =
   | "REQUESTED"
@@ -21,9 +22,9 @@ export type EnvironmentState =
 
 const ALLOWED_TRANSITIONS: Record<EnvironmentState, EnvironmentState[]> = {
   REQUESTED: ["PROVISIONING", "DELETING"],
-  PROVISIONING: ["READY", "FAILED"],
+  PROVISIONING: ["READY", "FAILED", "DELETING"],
   READY: ["STOPPING", "DELETING"],
-  STOPPING: ["STOPPED", "FAILED"],
+  STOPPING: ["STOPPED", "FAILED", "DELETING"],
   STOPPED: ["PROVISIONING", "DELETING"],
   FAILED: ["PROVISIONING", "DELETING"],
   DELETING: ["DELETED", "FAILED"],
@@ -71,6 +72,7 @@ export class EnvironmentService {
     private readonly dockerAdapter: DockerHostAdapter,
     private readonly auditService: AuditService,
     private readonly onEnvironmentReady?: (env: EnvironmentRecord) => Promise<void>,
+    private readonly resourceLimitService?: ResourceLimitService,
   ) {}
 
   async listEnvironments(actor: AuthenticatedUser): Promise<EnvironmentRecord[]> {
@@ -167,6 +169,14 @@ export class EnvironmentService {
       throw new DomainError(400, "INVALID_PROFILE", "Environment profile is not enabled");
     }
 
+    if (this.resourceLimitService) {
+      await this.resourceLimitService.checkCanAllocate({
+        cpuCores: input.cpuCores,
+        memoryMb: input.memoryMb,
+        storageGb: input.storageGb,
+      });
+    }
+
     const slug = `e${randomUUID().replace(/-/g, "").slice(0, 10)}`;
     const containerName = DockerHostAdapter.containerName(slug);
     const memoryBytes = BigInt(input.memoryMb) * 1024n * 1024n;
@@ -223,6 +233,20 @@ export class EnvironmentService {
     const current = await this.getByIdInternal(environmentId);
     if (current.state === "READY") {
       return current;
+    }
+
+    if (
+      this.resourceLimitService &&
+      (current.state === "STOPPED" || current.state === "FAILED")
+    ) {
+      await this.resourceLimitService.checkCanAllocate({
+        cpuCores: Number(current.requested_cpu),
+        memoryMb: Math.round(Number(current.requested_memory_bytes) / (1024 * 1024)),
+        storageGb: Math.round(
+          Number(current.requested_storage_bytes) / (1024 * 1024 * 1024),
+        ),
+        excludeEnvironmentId: current.id,
+      });
     }
 
     await this.transitionState(environmentId, current.state, "PROVISIONING");

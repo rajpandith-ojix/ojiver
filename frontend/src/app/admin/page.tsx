@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   FolderKanban,
+  Gauge,
   Globe,
   KeyRound,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
   Play,
   Search,
   Server,
+  Settings,
   ShieldAlert,
   Square,
   Terminal,
@@ -41,6 +43,7 @@ import {
   type AuditEvent,
   type DeveloperSummary,
   type Environment,
+  type HardwareResourceStatus,
   type TunnelStatus,
   type User,
 } from "../../lib/api";
@@ -82,10 +85,11 @@ export default function AdminPage() {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [selectedEnvId, setSelectedEnvId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<
-    "environments" | "accounts" | "audit"
+    "environments" | "accounts" | "audit" | "settings"
   >("environments");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [envFilter, setEnvFilter] = useState("");
+  const [debouncedEnvFilter, setDebouncedEnvFilter] = useState("");
   const [envStateFilter, setEnvStateFilter] = useState("ALL");
 
   const [newDevName, setNewDevName] = useState("");
@@ -103,24 +107,32 @@ export default function AdminPage() {
     null,
   );
   const [deletePending, setDeletePending] = useState(false);
+  const [resourceStatus, setResourceStatus] =
+    useState<HardwareResourceStatus | null>(null);
+  const [limitPercentInput, setLimitPercentInput] = useState("80");
+  const [limitSaving, setLimitSaving] = useState(false);
+  const [limitMessage, setLimitMessage] = useState<string | null>(null);
 
   const loadAdminData = useCallback(async (currentUser: User) => {
     if (currentUser.role !== "ADMIN") return;
     setDataLoading(true);
     setError(null);
     try {
-      const [tunnelData, ov, devs, allEnvs, audit] = await Promise.all([
+      const [tunnelData, ov, devs, allEnvs, audit, hw] = await Promise.all([
         ojiverApi.tunnelStatus(),
         ojiverApi.adminOverview(),
         ojiverApi.adminDevelopers(),
         ojiverApi.adminEnvironments(),
         ojiverApi.adminAuditEvents(),
+        ojiverApi.adminHardwareLimit(),
       ]);
       setTunnel(tunnelData.tunnel);
       setAdminOverview(ov.overview);
       setAdminDevelopers(devs.developers);
       setAdminEnvs(allEnvs.environments);
       setAuditEvents(audit.events);
+      setResourceStatus(hw.resources);
+      setLimitPercentInput(String(hw.limitPercent));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load admin console",
@@ -199,6 +211,17 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
+    if (!envFilter.trim()) {
+      setDebouncedEnvFilter("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedEnvFilter(envFilter);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [envFilter]);
+
+  useEffect(() => {
     if (!deleteTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !deletePending) {
@@ -208,6 +231,32 @@ export default function AdminPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [deleteTarget, deletePending]);
+
+  const handleSaveHardwareLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const parsed = Number(limitPercentInput);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+      setError("Hardware usage limit must be a whole percentage between 1 and 100.");
+      return;
+    }
+    setLimitSaving(true);
+    setError(null);
+    setLimitMessage(null);
+    try {
+      const res = await ojiverApi.updateHardwareLimit(parsed);
+      setResourceStatus(res.resources);
+      setLimitPercentInput(String(res.limitPercent));
+      setLimitMessage(`Hardware usage limit updated to ${res.limitPercent}%.`);
+      await loadAdminData(user);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update hardware limit",
+      );
+    } finally {
+      setLimitSaving(false);
+    }
+  };
 
   const handleToggleUserStatus = async (dev: DeveloperSummary) => {
     if (!user) return;
@@ -309,7 +358,7 @@ export default function AdminPage() {
   const visibleDevelopers = adminDevelopers.filter(
     (dev) => dev.email !== "admin@ojiver.local",
   );
-  const normalizedFilter = envFilter.trim().toLowerCase();
+  const normalizedFilter = debouncedEnvFilter.trim().toLowerCase();
   const filteredEnvs = adminEnvs.filter((env) => {
     if (envStateFilter !== "ALL" && env.state !== envStateFilter) {
       return false;
@@ -410,6 +459,25 @@ export default function AdminPage() {
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            className={`sidebar-tab ${activeTab === "settings" ? "sidebar-tab-active" : ""}`}
+            onClick={() => setActiveTab("settings")}
+            title="Settings"
+          >
+            <Settings size={16} aria-hidden="true" />
+            {sidebarOpen && (
+              <>
+                <span>Settings</span>
+                {resourceStatus && (
+                  <span className="sidebar-tab-count">
+                    {resourceStatus.limitPercent}%
+                  </span>
+                )}
+              </>
+            )}
+          </button>
         </aside>
 
         <div className="admin-main">
@@ -467,6 +535,120 @@ export default function AdminPage() {
               <p className="muted">Loading overview...</p>
             )}
           </section>
+
+          {activeTab === "settings" && (
+            <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Gauge size={17} aria-hidden="true" />
+                <span>Physical Hardware Usage Limit</span>
+              </h2>
+              {resourceStatus?.limitReached && (
+                <span className="badge badge-failed">Limit Reached</span>
+              )}
+            </div>
+            <form
+              onSubmit={handleSaveHardwareLimit}
+              className="actions-row"
+              style={{ alignItems: "flex-end", marginBottom: 14 }}
+            >
+              <div className="field" style={{ marginBottom: 0, maxWidth: 280 }}>
+                <label htmlFor="hw-limit-percent">
+                  Set physical hardware usage limit (%)
+                </label>
+                <input
+                  id="hw-limit-percent"
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  required
+                  value={limitPercentInput}
+                  onChange={(e) => setLimitPercentInput(e.target.value)}
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={limitSaving}
+              >
+                {limitSaving ? "Saving..." : "Save Limit"}
+              </button>
+              {limitMessage && (
+                <span className="muted" role="status">
+                  {limitMessage}
+                </span>
+              )}
+            </form>
+            {resourceStatus && (
+              <div className="stat-grid">
+                <div className="stat-card">
+                  <div>
+                    <div className="muted">CPU Usage vs Cap</div>
+                    <div className="stat-value" style={{ fontSize: "1.1rem" }}>
+                      {resourceStatus.usage.totalCpuCores} /{" "}
+                      {resourceStatus.limits.cpuCores} cores
+                    </div>
+                    <div className="muted">
+                      {resourceStatus.percentUsed.cpu}% of{" "}
+                      {resourceStatus.capacity.cpuCores} host cores
+                    </div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div>
+                    <div className="muted">Memory Usage vs Cap</div>
+                    <div className="stat-value" style={{ fontSize: "1.1rem" }}>
+                      {(
+                        resourceStatus.usage.totalMemoryBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(2)}{" "}
+                      /{" "}
+                      {(
+                        resourceStatus.limits.memoryBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(2)}{" "}
+                      GiB
+                    </div>
+                    <div className="muted">
+                      {resourceStatus.percentUsed.memory}% of{" "}
+                      {(
+                        resourceStatus.capacity.memoryBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(2)}{" "}
+                      GiB Docker RAM
+                    </div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div>
+                    <div className="muted">Disk Usage vs Cap</div>
+                    <div className="stat-value" style={{ fontSize: "1.1rem" }}>
+                      {(
+                        resourceStatus.usage.totalDiskBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(1)}{" "}
+                      /{" "}
+                      {(
+                        resourceStatus.limits.diskBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(1)}{" "}
+                      GB
+                    </div>
+                    <div className="muted">
+                      {resourceStatus.percentUsed.disk}% of{" "}
+                      {(
+                        resourceStatus.capacity.diskBytes /
+                        (1024 * 1024 * 1024)
+                      ).toFixed(1)}{" "}
+                      GB disk
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            </section>
+          )}
 
           {activeTab === "accounts" && (
             <section className="panel">
@@ -700,7 +882,10 @@ export default function AdminPage() {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => setEnvFilter("")}
+                          onClick={() => {
+                            setEnvFilter("");
+                            setDebouncedEnvFilter("");
+                          }}
                         >
                           Clear
                         </button>

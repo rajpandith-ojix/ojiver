@@ -26,6 +26,7 @@ import {
   ojiverApi,
   type AuditEvent,
   type Environment,
+  type HardwareResourceStatus,
   type TunnelStatus,
   type User,
 } from "../../lib/api";
@@ -38,6 +39,8 @@ export default function DeveloperPage() {
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [tunnel, setTunnel] = useState<TunnelStatus | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [resourceStatus, setResourceStatus] =
+    useState<HardwareResourceStatus | null>(null);
   const [selectedEnvId, setSelectedEnvId] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -52,16 +55,18 @@ export default function DeveloperPage() {
     setDataLoading(true);
     setError(null);
     try {
-      const [envData, tunnelData, auditData] = await Promise.all([
+      const [envData, tunnelData, auditData, hwData] = await Promise.all([
         ojiverApi.listEnvironments(),
         ojiverApi.tunnelStatus(),
         ojiverApi.listAuditEvents(),
+        ojiverApi.resourceStatus(),
       ]);
       setEnvironments(
         envData.environments.filter((e) => e.owner_user_id === currentUser.id),
       );
       setTunnel(tunnelData.tunnel);
       setAuditEvents(auditData.events);
+      setResourceStatus(hwData.resources);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load workspace");
     } finally {
@@ -279,9 +284,49 @@ export default function DeveloperPage() {
                 </p>
               </>
             )}
+            {resourceStatus?.limitReached && (
+              <div
+                className="error-banner"
+                role="alert"
+                style={{ marginBottom: 14 }}
+              >
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>
+                  Physical hardware limit reached. Contact administrator.
+                </span>
+              </div>
+            )}
+            {resourceStatus && (
+              <p className="muted" style={{ marginTop: 0, marginBottom: 12 }}>
+                Cluster limit: {resourceStatus.limitPercent}% · CPU{" "}
+                {resourceStatus.usage.totalCpuCores}/
+                {resourceStatus.limits.cpuCores} cores · RAM{" "}
+                {(
+                  resourceStatus.usage.totalMemoryBytes /
+                  (1024 * 1024 * 1024)
+                ).toFixed(2)}
+                /
+                {(
+                  resourceStatus.limits.memoryBytes /
+                  (1024 * 1024 * 1024)
+                ).toFixed(2)}{" "}
+                GiB · Disk{" "}
+                {(
+                  resourceStatus.usage.totalDiskBytes /
+                  (1024 * 1024 * 1024)
+                ).toFixed(1)}
+                /
+                {(
+                  resourceStatus.limits.diskBytes /
+                  (1024 * 1024 * 1024)
+                ).toFixed(1)}{" "}
+                GB
+              </p>
+            )}
             <button
               className="btn btn-primary"
               type="submit"
+              disabled={Boolean(resourceStatus?.limitReached)}
               style={{ width: "100%" }}
             >
               <Server size={15} aria-hidden="true" />

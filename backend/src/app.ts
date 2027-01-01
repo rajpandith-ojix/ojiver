@@ -16,6 +16,7 @@ import { createRouteRoutes } from "./routes/route-routes.js";
 import { AuditService } from "./services/audit-service.js";
 import { EnvironmentService } from "./services/environment-service.js";
 import { GatewayRouteService } from "./services/gateway-route-service.js";
+import { ResourceLimitService } from "./services/resource-limit-service.js";
 import { TunnelService } from "./services/tunnel-service.js";
 
 export interface AppDependencies {
@@ -29,6 +30,11 @@ export function createApp(deps: AppDependencies) {
   const authService = new AuthService(deps.pool, deps.jwtSecret);
   const auditService = new AuditService(deps.pool);
   const dockerAdapter = deps.dockerAdapter ?? new DockerHostAdapter();
+  const resourceLimitService = new ResourceLimitService(
+    deps.pool,
+    dockerAdapter,
+    auditService,
+  );
   const routeService = new GatewayRouteService(deps.pool, auditService, {
     dockerAdapter,
   });
@@ -52,6 +58,7 @@ export function createApp(deps: AppDependencies) {
         },
       );
     },
+    resourceLimitService,
   );
   const tunnelService = new TunnelService();
   const requireAuth = createRequireAuth(authService);
@@ -76,6 +83,11 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/v1/tunnel/status", requireAuth, async (c) => {
     const status = await tunnelService.getStatus();
     return c.json({ tunnel: status });
+  });
+
+  app.get("/api/v1/resources/status", requireAuth, async (c) => {
+    const status = await resourceLimitService.getStatus();
+    return c.json({ resources: status });
   });
 
   app.get("/api/v1/audit-events", requireAuth, async (c) => {
@@ -284,7 +296,34 @@ export function createApp(deps: AppDependencies) {
     const events = await auditService.listRecent(100);
     return c.json({ events });
   });
+  adminRouter.get("/settings/hardware-limit", async (c) => {
+    const status = await resourceLimitService.getStatus();
+    return c.json({ limitPercent: status.limitPercent, resources: status });
+  });
+  adminRouter.put("/settings/hardware-limit", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        limitPercent: z.number().int().min(1).max(100),
+      })
+      .safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "VALIDATION_ERROR",
+          message: "Hardware usage limit percentage must be an integer between 1 and 100",
+        },
+        400,
+      );
+    }
+    const limitPercent = await resourceLimitService.setLimitPercent(
+      c.get("user"),
+      parsed.data.limitPercent,
+    );
+    const status = await resourceLimitService.getStatus();
+    return c.json({ limitPercent, resources: status });
+  });
   app.route("/api/v1/admin", adminRouter);
 
-  return { app, authService, auditService, envService, routeService };
+  return { app, authService, auditService, envService, routeService, resourceLimitService };
 }

@@ -88,6 +88,38 @@ export interface AuditEvent {
   created_at: string;
 }
 
+export interface HardwareResourceStatus {
+  limitPercent: number;
+  capacity: {
+    cpuCores: number;
+    memoryBytes: number;
+    diskBytes: number;
+  };
+  limits: {
+    cpuCores: number;
+    memoryBytes: number;
+    diskBytes: number;
+  };
+  usage: {
+    infraCpuCores: number;
+    infraMemoryBytes: number;
+    infraDiskBytes: number;
+    environmentsCpuCores: number;
+    environmentsMemoryBytes: number;
+    environmentsDiskBytes: number;
+    totalCpuCores: number;
+    totalMemoryBytes: number;
+    totalDiskBytes: number;
+  };
+  percentUsed: {
+    cpu: number;
+    memory: number;
+    disk: number;
+  };
+  limitReached: boolean;
+  reachedResources: Array<"cpu" | "memory" | "disk">;
+}
+
 const TOKEN_STORAGE_KEY = "ojiver_auth_token";
 
 function getStoredToken(): string | null {
@@ -205,4 +237,17 @@ export const ojiverApi = {
     }),
   adminEnvironments: () => apiFetch<{ environments: Environment[] }>("/admin/environments"),
   adminAuditEvents: () => apiFetch<{ events: AuditEvent[] }>("/admin/audit-events"),
+  resourceStatus: () => apiFetch<{ resources: HardwareResourceStatus }>("/resources/status"),
+  adminHardwareLimit: () =>
+    apiFetch<{ limitPercent: number; resources: HardwareResourceStatus }>(
+      "/admin/settings/hardware-limit",
+    ),
+  updateHardwareLimit: (limitPercent: number) =>
+    apiFetch<{ limitPercent: number; resources: HardwareResourceStatus }>(
+      "/admin/settings/hardware-limit",
+      {
+        method: "PUT",
+        body: JSON.stringify({ limitPercent }),
+      },
+    ),
 };

@@ -1,4 +1,6 @@
 import Docker from "dockerode";
+import { statfs } from "node:fs/promises";
+import os from "node:os";
 import { PassThrough } from "node:stream";
 import {
   CreateEnvironmentSpecSchema,
@@ -23,12 +25,22 @@ export interface DockerHostAdapterOptions {
   dockerClient?: Docker;
 }
 
+export interface EngineCapacityInfo {
+  cpuCores: number;
+  memoryBytes: number;
+  diskBytes: number;
+  infraCpuCores: number;
+  infraMemoryBytes: number;
+  infraDiskBytes: number;
+}
+
 /**
  * Trusted host-side Docker Engine adapter.
  * Only this adapter may communicate with the host Docker Engine.
  */
 export class DockerHostAdapter {
   private readonly docker: Docker;
+  private cachedCapacity: { value: EngineCapacityInfo; expiresAt: number } | null = null;
 
   constructor(options: DockerHostAdapterOptions = {}) {
     if (options.dockerClient) {
@@ -64,6 +76,120 @@ export class DockerHostAdapter {
 
   async ping(): Promise<void> {
     await this.docker.ping();
+  }
+
+  /**
+   * Inspect Docker Engine capacity (NCPU, MemTotal), host disk size, and
+   * running Ojiver infrastructure footprint (cached briefly to keep status fast).
+   */
+  async getEngineCapacity(): Promise<EngineCapacityInfo> {
+    if (this.cachedCapacity && Date.now() < this.cachedCapacity.expiresAt) {
+      return this.cachedCapacity.value;
+    }
+
+    let cpuCores = os.cpus().length || 1;
+    let memoryBytes = os.totalmem();
+
+    try {
+      const info = (await this.docker.info()) as {
+        NCPU?: number;
+        MemTotal?: number;
+      };
+      if (typeof info.NCPU === "number" && info.NCPU > 0) {
+        cpuCores = info.NCPU;
+      }
+      if (typeof info.MemTotal === "number" && info.MemTotal > 0) {
+        memoryBytes = info.MemTotal;
+      }
+    } catch {
+      // Fall back to OS-reported capacity if Docker info is unavailable
+    }
+
+    let diskBytes = 50 * 1024 * 1024 * 1024;
+    try {
+      const fsStats = await statfs(process.cwd());
+      const total = Number(fsStats.blocks) * Number(fsStats.bsize);
+      if (Number.isFinite(total) && total > 0) {
+        diskBytes = total;
+      }
+    } catch {
+      // Fallback if statfs is unsupported
+    }
+
+    // Measure Ojiver control-plane RSS + non-environment ojiver-* infra containers
+    let infraMemoryBytes = process.memoryUsage().rss;
+    let infraCpuCores = 0.1;
+    const infraDiskBytes = 0;
+
+    try {
+      const running = await this.docker.listContainers({
+        filters: { status: ["running"] },
+      });
+      const infraContainers = running.filter((c) =>
+        (c.Names ?? []).some(
+          (name) =>
+            name.startsWith("/ojiver-") && !name.startsWith("/ojiver-env-"),
+        ),
+      );
+
+      const statsList = await Promise.all(
+        infraContainers.map(async (c) => {
+          try {
+            const stats = (await this.docker
+              .getContainer(c.Id)
+              .stats({ stream: false })) as {
+              memory_stats?: { usage?: number };
+              cpu_stats?: {
+                cpu_usage?: { total_usage?: number };
+                system_cpu_usage?: number;
+                online_cpus?: number;
+              };
+              precpu_stats?: {
+                cpu_usage?: { total_usage?: number };
+                system_cpu_usage?: number;
+              };
+            };
+            const mem = stats.memory_stats?.usage ?? 0;
+            const cpuDelta =
+              (stats.cpu_stats?.cpu_usage?.total_usage ?? 0) -
+              (stats.precpu_stats?.cpu_usage?.total_usage ?? 0);
+            const sysDelta =
+              (stats.cpu_stats?.system_cpu_usage ?? 0) -
+              (stats.precpu_stats?.system_cpu_usage ?? 0);
+            const onlineCpus = stats.cpu_stats?.online_cpus ?? cpuCores;
+            const cpu =
+              sysDelta > 0 && cpuDelta > 0
+                ? (cpuDelta / sysDelta) * onlineCpus
+                : 0;
+            return { mem, cpu };
+          } catch {
+            return { mem: 0, cpu: 0 };
+          }
+        }),
+      );
+
+      for (const s of statsList) {
+        infraMemoryBytes += s.mem;
+        infraCpuCores += s.cpu;
+      }
+    } catch {
+      // Ignore infra container stats errors if Docker is unavailable
+    }
+
+    const value: EngineCapacityInfo = {
+      cpuCores,
+      memoryBytes,
+      diskBytes,
+      infraCpuCores: Number(infraCpuCores.toFixed(2)),
+      infraMemoryBytes,
+      infraDiskBytes,
+    };
+
+    this.cachedCapacity = {
+      value,
+      expiresAt: Date.now() + 10_000,
+    };
+    return value;
   }
 
   /**
