@@ -96,11 +96,17 @@ export class EnvironmentService {
     environmentId: string,
   ): Promise<EnvironmentRecord> {
     const res = await this.pool.query<EnvironmentRecord>(
-      "SELECT * FROM environments WHERE id = $1",
+      `SELECT e.*, u.display_name AS owner_name, u.email AS owner_email, p.name AS project_name, pa.host_port AS ssh_port
+       FROM environments e
+       JOIN users u ON u.id = e.owner_user_id
+       JOIN projects p ON p.id = e.project_id
+       LEFT JOIN port_allocations pa
+         ON pa.environment_id = e.id AND pa.internal_port = 22 AND pa.state = 'ALLOCATED'
+       WHERE e.id = $1`,
       [environmentId],
     );
     const env = res.rows[0];
-    if (!env) {
+    if (!env || env.state === "DELETED") {
       throw new DomainError(404, "NOT_FOUND", "Environment not found");
     }
     if (!canAccessOwnedResource(actor, env.owner_user_id)) {

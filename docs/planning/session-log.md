@@ -199,3 +199,26 @@ Added authenticated `POST /api/v1/environments/:environmentId/exec` endpoint so 
 ### Verification
 - `cd backend; npm run typecheck; npm run build` — exited 0.
 - `cd backend; npx vitest run tests/docker-host-adapter.unit.test.ts tests/tunnel-service.unit.test.ts tests/auth-ownership.integration.test.ts tests/environment-exec.integration.test.ts` — 4 test files passed, 11 tests passed.
+
+## 2027-01-01 — `OJ-015` Completed
+
+### Summary
+Added explicit RBAC separation across two dedicated frontend routes (`/admin` and `/developer`), enhanced `GET /api/v1/admin/environments` with `owner_email` and `ssh_port`, enabled full container lifecycle and route management for admins across all developer containers on `/admin`, enforced role guard on `/admin` (denying `DEVELOPER` accounts), and added `backend/tests/rbac-control.integration.test.ts`.
+
+### Files changed
+- `backend/src/app.ts`
+- `backend/tests/rbac-control.integration.test.ts`
+- `frontend/src/lib/api.ts`
+- `frontend/src/components/LoginPanel.tsx`
+- `frontend/src/components/ControlPlaneHeader.tsx`
+- `frontend/src/components/EnvironmentRoutesPanel.tsx`
+- `frontend/src/app/page.tsx`
+- `frontend/src/app/developer/page.tsx`
+- `frontend/src/app/admin/page.tsx`
+- `docs/planning/task-tracker.md`
+- `docs/planning/session-log.md`
+
+### Verification
+- `cd backend; npm run typecheck` — exited 0.
+- `cd backend; npx vitest run tests/rbac-control.integration.test.ts tests/auth-ownership.integration.test.ts` — 2 test files passed, 2 tests passed.
+- `cd frontend; npm run typecheck; npm run build` — exited 0 (`next build` 6/6 static pages).

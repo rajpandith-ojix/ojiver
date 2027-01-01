@@ -120,8 +120,29 @@ export function createApp(deps: AppDependencies) {
   });
   adminRouter.get("/developers", async (c) => {
     const res = await deps.pool.query(
-      `SELECT id, display_name, email, role, status, created_at
-       FROM users ORDER BY created_at DESC LIMIT 100`,
+      `SELECT
+         u.id,
+         u.display_name,
+         u.email,
+         u.role,
+         u.status,
+         u.created_at,
+         COALESCE(p.projects_count, 0)::int AS projects_count,
+         COALESCE(r.active_routes_count, 0)::int AS active_routes_count
+       FROM users u
+       LEFT JOIN (
+         SELECT owner_user_id, COUNT(*)::int AS projects_count
+         FROM projects
+         GROUP BY owner_user_id
+       ) p ON p.owner_user_id = u.id
+       LEFT JOIN (
+         SELECT e.owner_user_id, COUNT(*)::int AS active_routes_count
+         FROM remote_routes rr
+         JOIN environments e ON e.id = rr.environment_id
+         WHERE rr.state = 'ACTIVE' AND e.state <> 'DELETED'
+         GROUP BY e.owner_user_id
+       ) r ON r.owner_user_id = u.id
+       ORDER BY u.created_at DESC LIMIT 100`,
     );
     return c.json({ developers: res.rows });
   });
@@ -182,12 +203,74 @@ export function createApp(deps: AppDependencies) {
     });
     return c.json({ developer: res.rows[0] });
   });
+  adminRouter.delete("/developers/:userId", async (c) => {
+    const userId = c.req.param("userId");
+    if (!z.string().uuid().safeParse(userId).success) {
+      return c.json({ error: "VALIDATION_ERROR", message: "Invalid user ID" }, 400);
+    }
+
+    const targetRes = await deps.pool.query<{
+      id: string;
+      email: string;
+      role: "ADMIN" | "DEVELOPER";
+    }>("SELECT id, email, role FROM users WHERE id = $1", [userId]);
+    const target = targetRes.rows[0];
+    if (!target) {
+      return c.json({ error: "NOT_FOUND", message: "User not found" }, 404);
+    }
+    if (target.role === "ADMIN" || target.id === c.get("user").id) {
+      return c.json(
+        { error: "CONFLICT", message: "Cannot delete an administrator account" },
+        409,
+      );
+    }
+
+    const activeEnvs = await deps.pool.query<{ id: string }>(
+      "SELECT id FROM environments WHERE owner_user_id = $1 AND state <> 'DELETED'",
+      [userId],
+    );
+    for (const env of activeEnvs.rows) {
+      await envService.deleteEnvironment(c.get("user"), env.id);
+    }
+
+    const client = await deps.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "DELETE FROM environments WHERE owner_user_id = $1",
+        [userId],
+      );
+      await client.query("DELETE FROM projects WHERE owner_user_id = $1", [userId]);
+      await client.query("DELETE FROM users WHERE id = $1", [userId]);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    await auditService.record({
+      actorUserId: c.get("user").id,
+      action: "USER_DELETED",
+      resourceType: "user",
+      resourceId: userId,
+      metadata: {
+        email: target.email,
+        deletedEnvironmentsCount: activeEnvs.rows.length,
+      },
+    });
+
+    return c.json({ ok: true });
+  });
   adminRouter.get("/environments", async (c) => {
     const res = await deps.pool.query(
-      `SELECT e.*, u.display_name AS owner_name, p.name AS project_name
+      `SELECT e.*, u.display_name AS owner_name, u.email AS owner_email, p.name AS project_name, pa.host_port AS ssh_port
        FROM environments e
        JOIN users u ON u.id = e.owner_user_id
        JOIN projects p ON p.id = e.project_id
+       LEFT JOIN port_allocations pa
+         ON pa.environment_id = e.id AND pa.internal_port = 22 AND pa.state = 'ALLOCATED'
        WHERE e.state <> 'DELETED'
        ORDER BY e.created_at DESC LIMIT 100`,
     );

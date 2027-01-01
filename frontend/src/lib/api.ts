@@ -40,6 +40,7 @@ export interface Environment {
   ssh_port?: number | null;
   created_at: string;
   owner_name?: string;
+  owner_email?: string;
   project_name?: string;
 }
 
@@ -66,6 +67,8 @@ export interface DeveloperSummary {
   role: "ADMIN" | "DEVELOPER";
   status: "ACTIVE" | "DISABLED";
   created_at: string;
+  projects_count?: number;
+  active_routes_count?: number;
 }
 
 export interface AdminOverview {
@@ -147,6 +150,8 @@ export const ojiverApi = {
       body: JSON.stringify({ name, description }),
     }),
   listEnvironments: () => apiFetch<{ environments: Environment[] }>("/environments"),
+  getEnvironment: (id: string) =>
+    apiFetch<{ environment: Environment }>(`/environments/${id}`),
   requestEnvironment: (payload: {
     projectId?: string;
     cpuCores: number;
@@ -190,6 +195,10 @@ export const ojiverApi = {
     apiFetch<{ developer: DeveloperSummary }>(`/admin/developers/${userId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+  deleteDeveloper: (userId: string) =>
+    apiFetch<{ ok: boolean }>(`/admin/developers/${userId}`, {
+      method: "DELETE",
     }),
   adminEnvironments: () => apiFetch<{ environments: Environment[] }>("/admin/environments"),
   adminAuditEvents: () => apiFetch<{ events: AuditEvent[] }>("/admin/audit-events"),

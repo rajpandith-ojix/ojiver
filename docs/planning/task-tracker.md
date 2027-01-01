@@ -18,6 +18,7 @@ Statuses: `Not Started`, `In Progress`, `Blocked`, `In Review`, `Completed`.
 | OJ-012 | Implement admin/developer frontend | Completed | OJ-008, OJ-009 | Next.js 15 App Router frontend (`frontend/`) with Sign In, Developer Workspace, Route Manager, and Admin Overview; `tsc --noEmit` and `next build` passed |
 | OJ-013 | Security review and pilot | Completed | OJ-011, OJ-012 | `backend/tests/security-pilot.integration.test.ts` + full suite passed (10/10 files, 18/18 tests): two-developer pilot on `:3000`, cross-dev 403, no host socket, no 2375/2376 TCP exposure, secret redaction |
 | OJ-014 | Authenticated environment exec endpoint for CI/CD scripts | Completed | OJ-009 | `POST /api/v1/environments/:environmentId/exec` with ownership checks, `READY` state guard, `dev`-only execution, timeout (`timeoutMs`) & 1 MiB output cap, audit metadata without raw command logging; `environment-exec.integration.test.ts` passed |
+| OJ-015 | RBAC control with separate `/admin` and `/developer` routes | Completed | OJ-008, OJ-012 | Admin-only developer account creation (no public signup), cross-developer isolation for environments/routes/accounts, admin full container management (start/stop/delete/routes/terminal) in `/admin`, and dedicated `/developer` workspace; `rbac-control.integration.test.ts`, `auth-ownership.integration.test.ts`, and `next build` passed |
 
 ## Update rules
 

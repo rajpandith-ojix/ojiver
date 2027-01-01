@@ -33,7 +33,25 @@ function redactMetadata(
 }
 
 export class AuditService {
-  constructor(private readonly pool: Pool) {}
+  private readonly retentionDays: number;
+
+  constructor(
+    private readonly pool: Pool,
+    retentionDays = Number(process.env.OJIVER_AUDIT_RETENTION_DAYS ?? 3),
+  ) {
+    this.retentionDays = Number.isFinite(retentionDays) && retentionDays >= 1
+      ? Math.floor(retentionDays)
+      : 3;
+  }
+
+  async purgeExpired(): Promise<number> {
+    const res = await this.pool.query(
+      `DELETE FROM audit_events
+       WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')`,
+      [this.retentionDays],
+    );
+    return res.rowCount ?? 0;
+  }
 
   async record(event: AuditEventInput): Promise<void> {
     await this.pool.query(
@@ -60,6 +78,7 @@ export class AuditService {
       created_at: string;
     }>
   > {
+    await this.purgeExpired();
     const safeLimit = Math.min(Math.max(1, limit), 200);
     const res = await this.pool.query(
       `SELECT id, actor_user_id, action, resource_type, resource_id, metadata, created_at
