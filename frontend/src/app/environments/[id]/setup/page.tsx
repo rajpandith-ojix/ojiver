@@ -528,6 +528,57 @@ export default function EnvironmentSetupPage() {
             </div>
 
             <div className="code-block" style={{ marginTop: 14 }}>
+              <strong style={{ display: "block", marginBottom: 6 }}>
+                How Your CI/CD Pipeline Uses These Credentials with Ojiver
+              </strong>
+              <ol
+                className="muted"
+                style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}
+              >
+                <li>
+                  <strong>Authenticate:</strong> Your pipeline sends{" "}
+                  <code className="mono">OJIVER_EMAIL</code> and{" "}
+                  <code className="mono">OJIVER_PASSWORD</code> to{" "}
+                  <code className="mono">
+                    POST {"<OJIVER_BASE_URL>"}/api/v1/auth/login
+                  </code>{" "}
+                  to get a short-lived Bearer JWT (<code className="mono">token</code>).
+                </li>
+                <li>
+                  <strong>Deploy inside the OS container:</strong> Using{" "}
+                  <code className="mono">Authorization: Bearer {"<token>"}</code>,
+                  your pipeline calls{" "}
+                  <code className="mono">
+                    POST {"<OJIVER_BASE_URL>"}/api/v1/environments/{"<OJIVER_ENV_ID>"}/exec
+                  </code>{" "}
+                  to pull code, run <code className="mono">docker build</code>,
+                  and start your app container on its internal port.
+                </li>
+                <li>
+                  <strong>Publish the app route:</strong> Using the same{" "}
+                  <code className="mono">Bearer {"<token>"}</code>, your
+                  pipeline calls{" "}
+                  <code className="mono">
+                    POST {"<OJIVER_BASE_URL>"}/api/v1/environments/{"<OJIVER_ENV_ID>"}/routes
+                  </code>{" "}
+                  with <code className="mono">appName</code> and{" "}
+                  <code className="mono">internalPort</code> (safe to re-run on
+                  every deploy) to expose{" "}
+                  <code className="mono">
+                    {"<OJIVER_BASE_URL>"}/env/{env.slug}/{"<appName>"}/
+                  </code>.
+                </li>
+                <li>
+                  <strong>Keep credentials out of source control:</strong> Always
+                  store <code className="mono">OJIVER_EMAIL</code> and{" "}
+                  <code className="mono">OJIVER_PASSWORD</code> in your CI
+                  provider&apos;s encrypted Secrets—never commit them into{" "}
+                  <code className="mono">.github/workflows/cd.yml</code>.
+                </li>
+              </ol>
+            </div>
+
+            <div className="code-block" style={{ marginTop: 14 }}>
               <div
                 className="actions-row"
                 style={{ justifyContent: "space-between", marginBottom: 6 }}
