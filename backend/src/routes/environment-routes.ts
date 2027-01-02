@@ -11,7 +11,7 @@ const ContainerNameSchema = z.preprocess(
     .toLowerCase()
     .regex(
       /^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$/,
-      "Container name must be 3-42 lowercase letters, numbers, or hyphens",
+      "Environment name must be 3-42 lowercase letters, numbers, or hyphens",
     )
     .optional(),
 );
@@ -25,6 +25,7 @@ const RequestEnvironmentSchema = z.object({
   storageGb: z.number().int().min(1).max(10240).default(10),
   sshPublicKey: z.string().optional(),
   autoDeleteMonths: z.number().int().min(1).max(120).nullable().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 const ExecEnvironmentSchema = z.object({
@@ -70,6 +71,9 @@ export function createEnvironmentRoutes(
           ...(parsed.data.sshPublicKey ? { sshPublicKey: parsed.data.sshPublicKey } : {}),
           ...(parsed.data.autoDeleteMonths !== undefined
             ? { autoDeleteMonths: parsed.data.autoDeleteMonths }
+            : {}),
+          ...(parsed.data.expiresAt !== undefined
+            ? { expiresAt: parsed.data.expiresAt }
             : {}),
         },
       );

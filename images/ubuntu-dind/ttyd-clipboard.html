@@ -1,0 +1,168 @@
+<style>
+  #ojiver-clip-bar {
+    position: fixed;
+    top: 10px;
+    right: 14px;
+    z-index: 9999;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 8px;
+    padding: 4px 6px;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 12px;
+    color: #e2e8f0;
+    backdrop-filter: blur(6px);
+  }
+  #ojiver-clip-bar button {
+    background: rgba(51, 65, 85, 0.9);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #ojiver-clip-bar button:hover {
+    background: rgba(71, 85, 105, 0.95);
+  }
+  #ojiver-clip-status {
+    color: #94a3b8;
+    padding: 0 4px;
+    display: none;
+  }
+</style>
+<div id="ojiver-clip-bar" title="Terminal clipboard helpers (Ctrl+C copies selection, Ctrl+V pastes)">
+  <button type="button" id="ojiver-copy-btn">Copy</button>
+  <button type="button" id="ojiver-paste-btn">Paste</button>
+  <span id="ojiver-clip-status"></span>
+</div>
+<script>
+  (function () {
+    var statusEl = document.getElementById("ojiver-clip-status");
+    var statusTimer = null;
+
+    function showStatus(msg) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.style.display = "inline";
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(function () {
+        statusEl.style.display = "none";
+      }, 1800);
+    }
+
+    function getHelperTextarea() {
+      return document.querySelector(".xterm-helper-textarea");
+    }
+
+    function copyText(text) {
+      if (!text) {
+        showStatus("Select text first");
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () {
+            showStatus("Copied");
+          },
+          function () {
+            fallbackCopy(text);
+          }
+        );
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showStatus("Copied");
+      } catch (err) {
+        showStatus("Copy blocked");
+      }
+      document.body.removeChild(ta);
+      var xtermTa = getHelperTextarea();
+      if (xtermTa) xtermTa.focus();
+    }
+
+    function pasteIntoTerminal(text) {
+      var xtermTa = getHelperTextarea();
+      if (!xtermTa || !text) return;
+      xtermTa.focus();
+      try {
+        var dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        var evt = new ClipboardEvent("paste", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        });
+        xtermTa.dispatchEvent(evt);
+        showStatus("Pasted");
+      } catch (err) {
+        showStatus("Press Ctrl+V");
+      }
+    }
+
+    // Intercept Ctrl+C (when text is selected) and Ctrl+V before xterm.js handles them
+    window.addEventListener(
+      "keydown",
+      function (e) {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        var key = (e.key || "").toLowerCase();
+
+        if (key === "c" && !e.shiftKey) {
+          var sel = window.getSelection ? window.getSelection().toString() : "";
+          if (sel && sel.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            copyText(sel);
+          }
+          return;
+        }
+
+        if (key === "v" && !e.shiftKey) {
+          // Stop xterm.js from turning Ctrl+V into ^V; let browser fire native paste on .xterm-helper-textarea
+          e.stopPropagation();
+          var xtermTa = getHelperTextarea();
+          if (xtermTa) xtermTa.focus();
+        }
+      },
+      true
+    );
+
+    document.getElementById("ojiver-copy-btn").addEventListener("click", function () {
+      var sel = window.getSelection ? window.getSelection().toString() : "";
+      copyText(sel);
+      var xtermTa = getHelperTextarea();
+      if (xtermTa) xtermTa.focus();
+    });
+
+    document.getElementById("ojiver-paste-btn").addEventListener("click", function () {
+      var xtermTa = getHelperTextarea();
+      if (xtermTa) xtermTa.focus();
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then(
+          function (text) {
+            pasteIntoTerminal(text);
+          },
+          function () {
+            showStatus("Use Ctrl+V");
+          }
+        );
+      } else {
+        showStatus("Use Ctrl+V");
+      }
+    });
+  })();
+</script>

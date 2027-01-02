@@ -137,4 +137,37 @@ describe("Container naming on environment request", () => {
     expect(badJson.error).toBe("VALIDATION_ERROR");
     expect(badJson.message).toContain("3-42 lowercase letters");
   });
+
+  it("supports explicit future expiresAt and rejects past expiry dates", async () => {
+    const pool = createMockPool();
+    const service = new EnvironmentService(pool, dockerAdapter, auditService);
+    const futureIso = new Date(Date.now() + 7 * 86_400_000).toISOString();
+
+    await service.requestEnvironment(actor, {
+      profileId: "ubuntu-24.04-dind",
+      cpuCores: 1,
+      memoryMb: 1024,
+      storageGb: 10,
+      expiresAt: futureIso,
+    });
+
+    const insertCall = (pool.query as ReturnType<typeof vi.fn>).mock.calls.find(
+      (call) => typeof call[0] === "string" && call[0].includes("INSERT INTO environments"),
+    );
+    expect(insertCall?.[1]?.[8]).toBeNull();
+    expect(insertCall?.[1]?.[9]).toBe(futureIso);
+
+    await expect(
+      service.requestEnvironment(actor, {
+        profileId: "ubuntu-24.04-dind",
+        cpuCores: 1,
+        memoryMb: 1024,
+        storageGb: 10,
+        expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+    } satisfies Partial<DomainError>);
+  });
 });

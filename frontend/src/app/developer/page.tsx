@@ -51,8 +51,8 @@ export default function DeveloperPage() {
   const [memUnit, setMemUnit] = useState<"MB" | "GB">("MB");
   const [reqStorage, setReqStorage] = useState("10");
   const [reqSshKey, setReqSshKey] = useState("");
-  const [retentionMode, setRetentionMode] = useState<"forever" | "months">("forever");
-  const [retentionMonths, setRetentionMonths] = useState("1");
+  const [retentionMode, setRetentionMode] = useState<"forever" | "date">("forever");
+  const [expiryDate, setExpiryDate] = useState("");
 
   const loadWorkspace = useCallback(async (currentUser: User) => {
     setDataLoading(true);
@@ -126,11 +126,14 @@ export default function DeveloperPage() {
         memoryMb,
         storageGb: Number(reqStorage),
         ...(reqSshKey.trim() ? { sshPublicKey: reqSshKey.trim() } : {}),
-        autoDeleteMonths:
-          retentionMode === "months" ? Number(retentionMonths) : null,
+        expiresAt:
+          retentionMode === "date" && expiryDate
+            ? new Date(`${expiryDate}T23:59:59`).toISOString()
+            : null,
       });
       setReqName("");
       setReqSshKey("");
+      setExpiryDate("");
       await loadWorkspace(user);
     } catch (err) {
       setError(
@@ -217,12 +220,12 @@ export default function DeveloperPage() {
           <div className="panel-header">
             <h2 className="panel-title">
               <Plus size={17} aria-hidden="true" />
-              <span>Request Ubuntu DinD OS Container</span>
+              <span>Request Ubuntu environment</span>
             </h2>
           </div>
           <form onSubmit={handleRequestEnv}>
             <div className="field">
-              <label htmlFor="env-naming-mode">Container Naming</label>
+              <label htmlFor="env-naming-mode">Environment Naming</label>
               <select
                 id="env-naming-mode"
                 value={namingMode}
@@ -236,7 +239,7 @@ export default function DeveloperPage() {
             </div>
             {namingMode === "custom" && (
               <div className="field">
-                <label htmlFor="env-name">Container Name</label>
+                <label htmlFor="env-name">Environment Name</label>
                 <input
                   id="env-name"
                   type="text"
@@ -390,32 +393,31 @@ export default function DeveloperPage() {
                 id="env-retention-mode"
                 value={retentionMode}
                 onChange={(e) =>
-                  setRetentionMode(e.target.value as "forever" | "months")
+                  setRetentionMode(e.target.value as "forever" | "date")
                 }
               >
                 <option value="forever">Run Forever</option>
-                <option value="months">Auto-delete after months</option>
+                <option value="date">Select expiry date</option>
               </select>
             </div>
-            {retentionMode === "months" && (
+            {retentionMode === "date" && (
               <>
                 <div className="field">
-                  <label htmlFor="env-retention-months">
-                    Auto-Delete After (Months)
-                  </label>
+                  <label htmlFor="env-expiry-date">Expiry Date</label>
                   <input
-                    id="env-retention-months"
-                    type="number"
-                    min="1"
-                    max="120"
+                    id="env-expiry-date"
+                    type="date"
+                    min={new Date(Date.now() + 86_400_000)
+                      .toISOString()
+                      .slice(0, 10)}
                     required
-                    value={retentionMonths}
-                    onChange={(e) => setRetentionMonths(e.target.value)}
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
                   />
                 </div>
                 <p className="muted" style={{ marginTop: -4, marginBottom: 14 }}>
-                  When this timer expires, Ojiver automatically deletes the OS
-                  container, its inner Docker data, routes, and the associated
+                  When this expiry date passes, Ojiver automatically deletes the
+                  environment, its inner Docker data, routes, and the associated
                   project.
                 </p>
               </>
@@ -466,7 +468,7 @@ export default function DeveloperPage() {
               style={{ width: "100%" }}
             >
               <Server size={15} aria-hidden="true" />
-              <span>Provision Ubuntu DinD Environment</span>
+              <span>Provision Ubuntu environment</span>
             </button>
           </form>
         </section>
@@ -539,7 +541,7 @@ export default function DeveloperPage() {
                             </div>
                             <div className="muted" style={{ fontSize: "0.78rem" }}>
                               {env.expires_at
-                                ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()} (${env.auto_delete_months ?? "?"} mo)`
+                                ? `Auto-delete: ${new Date(env.expires_at).toLocaleDateString()}${env.auto_delete_months ? ` (${env.auto_delete_months} mo)` : ""}`
                                 : "Run forever"}
                             </div>
                           </td>

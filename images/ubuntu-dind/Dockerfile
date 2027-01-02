@@ -48,6 +48,18 @@ RUN useradd -m -s /bin/bash dev \
 
 VOLUME /var/lib/docker
 
+COPY ttyd-clipboard.html /tmp/ttyd-clipboard.html
+RUN mkdir -p /usr/local/share/ojiver-ttyd \
+    && ttyd --port 17681 bash >/dev/null 2>&1 & \
+    TTYD_PID=$!; \
+    sleep 1; \
+    curl -fsSL http://127.0.0.1:17681/ -o /usr/local/share/ojiver-ttyd/index.raw.html; \
+    kill "$TTYD_PID" || true; \
+    awk 'BEGIN { while ((getline line < "/tmp/ttyd-clipboard.html") > 0) snippet = snippet line "\n"; close("/tmp/ttyd-clipboard.html") } { idx = index($0, "</body>"); if (idx > 0) { print substr($0, 1, idx - 1) snippet substr($0, idx) } else { print } }' \
+      /usr/local/share/ojiver-ttyd/index.raw.html > /usr/local/share/ojiver-ttyd/index.html \
+    && rm -f /usr/local/share/ojiver-ttyd/index.raw.html /tmp/ttyd-clipboard.html \
+    && chmod 644 /usr/local/share/ojiver-ttyd/index.html
+
 COPY entrypoint.sh /usr/local/bin/ojiver-entrypoint.sh
 COPY healthcheck.sh /usr/local/bin/ojiver-healthcheck.sh
 RUN sed -i 's/\r$//' /usr/local/bin/ojiver-entrypoint.sh /usr/local/bin/ojiver-healthcheck.sh \

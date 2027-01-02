@@ -18,10 +18,14 @@ fi
 
 # Start ttyd web terminal on port 7681 as dev user (for HTTP/Quick Tunnel access)
 if command -v ttyd >/dev/null 2>&1; then
+    TTYD_INDEX_ARG=""
+    if [ -f /usr/local/share/ojiver-ttyd/index.html ]; then
+        TTYD_INDEX_ARG="-I /usr/local/share/ojiver-ttyd/index.html"
+    fi
     if [ -n "${OJIVER_TERMINAL_AUTH:-}" ]; then
-        runuser -u dev -- ttyd --writable --port 7681 -c "${OJIVER_TERMINAL_AUTH}" bash -l >/var/log/ttyd.log 2>&1 &
+        runuser -u dev -- ttyd --writable --port 7681 ${TTYD_INDEX_ARG} -c "${OJIVER_TERMINAL_AUTH}" bash -l >/var/log/ttyd.log 2>&1 &
     else
-        runuser -u dev -- ttyd --writable --port 7681 bash -l >/var/log/ttyd.log 2>&1 &
+        runuser -u dev -- ttyd --writable --port 7681 ${TTYD_INDEX_ARG} bash -l >/var/log/ttyd.log 2>&1 &
     fi
 fi
 

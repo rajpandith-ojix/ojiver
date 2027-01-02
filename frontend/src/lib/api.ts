@@ -193,6 +193,7 @@ export const ojiverApi = {
     storageGb: number;
     sshPublicKey?: string;
     autoDeleteMonths?: number | null;
+    expiresAt?: string | null;
   }) =>
     apiFetch<{ environment_id: string }>("/environments", {
       method: "POST",

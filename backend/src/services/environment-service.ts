@@ -133,6 +133,7 @@ export class EnvironmentService {
       storageGb: number;
       sshPublicKey?: string;
       autoDeleteMonths?: number | null;
+      expiresAt?: string | null;
     },
   ): Promise<{ environment: EnvironmentRecord; operationId: string }> {
     let project: { id: string; owner_user_id: string };
@@ -184,7 +185,7 @@ export class EnvironmentService {
         throw new DomainError(
           400,
           "VALIDATION_ERROR",
-          "Container name must be 3-42 lowercase letters, numbers, or hyphens",
+          "Environment name must be 3-42 lowercase letters, numbers, or hyphens",
         );
       }
       const existingName = await this.pool.query<{ id: string }>(
@@ -195,7 +196,7 @@ export class EnvironmentService {
         throw new DomainError(
           409,
           "CONTAINER_NAME_TAKEN",
-          `Container name "${requestedName}" is already in use`,
+          `Environment name "${requestedName}" is already in use`,
         );
       }
     }
@@ -205,7 +206,19 @@ export class EnvironmentService {
     const memoryBytes = BigInt(input.memoryMb) * 1024n * 1024n;
     const storageBytes = BigInt(input.storageGb) * 1024n * 1024n * 1024n;
 
-    const autoDeleteMonths = input.autoDeleteMonths ?? null;
+    const autoDeleteMonths = input.expiresAt ? null : (input.autoDeleteMonths ?? null);
+    let explicitExpiresAt: string | null = null;
+    if (input.expiresAt) {
+      const parsedExpiry = new Date(input.expiresAt);
+      if (Number.isNaN(parsedExpiry.getTime()) || parsedExpiry.getTime() <= Date.now()) {
+        throw new DomainError(
+          400,
+          "VALIDATION_ERROR",
+          "Expiry date must be a valid future date",
+        );
+      }
+      explicitExpiresAt = parsedExpiry.toISOString();
+    }
 
     let res;
     try {
@@ -218,7 +231,10 @@ export class EnvironmentService {
          ) VALUES (
            $1, $2, $3, $4, $5, 'REQUESTED', $6, $7, $8,
            $9::int,
-           CASE WHEN $9::int IS NULL THEN NULL ELSE NOW() + ($9::int * INTERVAL '1 month') END
+           COALESCE(
+             $10::timestamptz,
+             CASE WHEN $9::int IS NULL THEN NULL ELSE NOW() + ($9::int * INTERVAL '1 month') END
+           )
          )
          RETURNING *`,
         [
@@ -231,6 +247,7 @@ export class EnvironmentService {
           memoryBytes.toString(),
           storageBytes.toString(),
           autoDeleteMonths,
+          explicitExpiresAt,
         ],
       );
     } catch (err) {
@@ -238,7 +255,7 @@ export class EnvironmentService {
         throw new DomainError(
           409,
           "CONTAINER_NAME_TAKEN",
-          `Container name "${slug}" is already in use`,
+          `Environment name "${slug}" is already in use`,
         );
       }
       throw err;
