@@ -1,3 +1,7 @@
+param(
+  [switch]$StopDocker
+)
+
 $ErrorActionPreference = "Continue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
@@ -15,4 +19,11 @@ foreach ($port in @(3000, 4000)) {
 }
 
 docker compose --profile quick-tunnel down
+if ($StopDocker) {
+  Write-Host "Stopping Docker Desktop..."
+  Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (Get-Command wsl -ErrorAction SilentlyContinue) {
+    wsl --shutdown
+  }
+}
 Write-Host "Ojiver stopped. (PostgreSQL data volume ojiver_pgdata is preserved.)" -ForegroundColor Green

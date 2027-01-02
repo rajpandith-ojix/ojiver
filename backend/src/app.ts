@@ -17,6 +17,7 @@ import { AuditService } from "./services/audit-service.js";
 import { EnvironmentService } from "./services/environment-service.js";
 import { GatewayRouteService } from "./services/gateway-route-service.js";
 import { ResourceLimitService } from "./services/resource-limit-service.js";
+import { ScheduleService } from "./services/schedule-service.js";
 import { TunnelService } from "./services/tunnel-service.js";
 
 export interface AppDependencies {
@@ -35,6 +36,7 @@ export function createApp(deps: AppDependencies) {
     dockerAdapter,
     auditService,
   );
+  const scheduleService = new ScheduleService(deps.pool, auditService);
   const routeService = new GatewayRouteService(deps.pool, auditService, {
     dockerAdapter,
   });
@@ -323,7 +325,61 @@ export function createApp(deps: AppDependencies) {
     const status = await resourceLimitService.getStatus();
     return c.json({ limitPercent, resources: status });
   });
+  adminRouter.get("/settings/daily-schedule", async (c) => {
+    const schedule = await scheduleService.getDailySchedule();
+    return c.json({ schedule });
+  });
+  adminRouter.put("/settings/daily-schedule", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const parsed = z
+      .object({
+        enabled: z.boolean(),
+        startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        stopTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        keepDockerOnStop: z.boolean().default(false),
+      })
+      .safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: "VALIDATION_ERROR",
+          message: "Start and stop times must be in HH:MM (24-hour) format",
+        },
+        400,
+      );
+    }
+    if (parsed.data.enabled && parsed.data.startTime === parsed.data.stopTime) {
+      return c.json(
+        {
+          error: "VALIDATION_ERROR",
+          message: "Start time and stop time cannot be the same",
+        },
+        400,
+      );
+    }
+    try {
+      const result = await scheduleService.setDailySchedule(c.get("user"), parsed.data);
+      return c.json(result);
+    } catch (err) {
+      return c.json(
+        {
+          error: "SCHEDULE_APPLY_FAILED",
+          message:
+            err instanceof Error ? err.message : "Failed to apply daily server schedule",
+        },
+        500,
+      );
+    }
+  });
   app.route("/api/v1/admin", adminRouter);
 
-  return { app, authService, auditService, envService, routeService, resourceLimitService };
+  return {
+    app,
+    authService,
+    auditService,
+    envService,
+    routeService,
+    resourceLimitService,
+    scheduleService,
+  };
 }

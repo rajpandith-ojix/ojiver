@@ -1,15 +1,56 @@
+param(
+  [switch]$Headless,
+  [int]$DockerWaitSeconds = 120
+)
+
 $ErrorActionPreference = "Continue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
 
 Write-Host "=== Ojiver One-Click Setup & Launcher ===" -ForegroundColor Cyan
 
-# 1. Verify Docker Desktop is running
+# 1. Ensure Docker Desktop / Engine is running (auto-start if needed)
 Write-Host "[1/6] Checking Docker Engine..."
 cmd /c "docker info >nul 2>&1"
 if ($LASTEXITCODE -ne 0) {
-  Write-Error "Docker Engine is not running. Please start Docker Desktop first, then re-run start-ojiver.bat."
-  exit 1
+  $dockerService = Get-Service -Name "com.docker.service" -ErrorAction SilentlyContinue
+  if ($dockerService -and $dockerService.Status -ne "Running") {
+    Start-Service -Name "com.docker.service" -ErrorAction SilentlyContinue
+  }
+
+  $dockerDesktopRunning = Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue
+  if (-not $dockerDesktopRunning) {
+    $dockerDesktopExe = @(
+      "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe",
+      "$env:LocalAppData\Docker\Docker Desktop.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if ($dockerDesktopExe) {
+      Write-Host "Docker Engine is not running. Starting Docker Desktop automatically..." -ForegroundColor Yellow
+      Start-Process $dockerDesktopExe | Out-Null
+    } else {
+      Write-Error "Docker Engine is not running and Docker Desktop.exe was not found."
+      exit 1
+    }
+  } else {
+    Write-Host "Docker Desktop is starting; waiting for Docker Engine..." -ForegroundColor Yellow
+  }
+
+  $dockerReady = $false
+  for ($i = 0; $i -lt $DockerWaitSeconds; $i += 3) {
+    Start-Sleep -Seconds 3
+    cmd /c "docker info >nul 2>&1"
+    if ($LASTEXITCODE -eq 0) {
+      $dockerReady = $true
+      break
+    }
+  }
+
+  if (-not $dockerReady) {
+    Write-Error "Docker Engine did not become ready within ${DockerWaitSeconds}s."
+    exit 1
+  }
+  Write-Host "Docker Engine is ready." -ForegroundColor Green
 }
 
 # 2. Build Ubuntu DinD image if missing
@@ -113,8 +154,10 @@ Write-Host "Default Admin Login:    admin@ojiver.local / ChangeMe123!"
 Write-Host "To stop Ojiver later:   run stop-ojiver.bat"
 Write-Host ""
 
-if ($tunnelUrl) {
-  Start-Process $tunnelUrl
-} else {
-  Start-Process "http://localhost:3000"
+if (-not $Headless) {
+  if ($tunnelUrl) {
+    Start-Process $tunnelUrl
+  } else {
+    Start-Process "http://localhost:3000"
+  }
 }

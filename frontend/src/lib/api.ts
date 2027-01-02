@@ -120,6 +120,15 @@ export interface HardwareResourceStatus {
   reachedResources: Array<"cpu" | "memory" | "disk">;
 }
 
+export interface DailyScheduleConfig {
+  enabled: boolean;
+  startTime: string;
+  stopTime: string;
+  keepDockerOnStop: boolean;
+  updatedAt?: string;
+  lastAppliedStatus?: string;
+}
+
 const TOKEN_STORAGE_KEY = "ojiver_auth_token";
 
 function getStoredToken(): string | null {
@@ -250,6 +259,21 @@ export const ojiverApi = {
       {
         method: "PUT",
         body: JSON.stringify({ limitPercent }),
+      },
+    ),
+  adminDailySchedule: () =>
+    apiFetch<{ schedule: DailyScheduleConfig }>("/admin/settings/daily-schedule"),
+  updateDailySchedule: (payload: {
+    enabled: boolean;
+    startTime: string;
+    stopTime: string;
+    keepDockerOnStop: boolean;
+  }) =>
+    apiFetch<{ schedule: DailyScheduleConfig; appliedMessage: string }>(
+      "/admin/settings/daily-schedule",
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
       },
     ),
 };

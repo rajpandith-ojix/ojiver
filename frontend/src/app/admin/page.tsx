@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  Clock,
   Eye,
   EyeOff,
   FolderKanban,
@@ -112,19 +113,26 @@ export default function AdminPage() {
   const [limitPercentInput, setLimitPercentInput] = useState("80");
   const [limitSaving, setLimitSaving] = useState(false);
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduleStartTime, setScheduleStartTime] = useState("06:00");
+  const [scheduleStopTime, setScheduleStopTime] = useState("00:00");
+  const [scheduleKeepDocker, setScheduleKeepDocker] = useState(false);
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [scheduleMessage, setScheduleMessage] = useState<string | null>(null);
 
   const loadAdminData = useCallback(async (currentUser: User) => {
     if (currentUser.role !== "ADMIN") return;
     setDataLoading(true);
     setError(null);
     try {
-      const [tunnelData, ov, devs, allEnvs, audit, hw] = await Promise.all([
+      const [tunnelData, ov, devs, allEnvs, audit, hw, sched] = await Promise.all([
         ojiverApi.tunnelStatus(),
         ojiverApi.adminOverview(),
         ojiverApi.adminDevelopers(),
         ojiverApi.adminEnvironments(),
         ojiverApi.adminAuditEvents(),
         ojiverApi.adminHardwareLimit(),
+        ojiverApi.adminDailySchedule(),
       ]);
       setTunnel(tunnelData.tunnel);
       setAdminOverview(ov.overview);
@@ -133,6 +141,13 @@ export default function AdminPage() {
       setAuditEvents(audit.events);
       setResourceStatus(hw.resources);
       setLimitPercentInput(String(hw.limitPercent));
+      setScheduleEnabled(sched.schedule.enabled);
+      setScheduleStartTime(sched.schedule.startTime);
+      setScheduleStopTime(sched.schedule.stopTime);
+      setScheduleKeepDocker(sched.schedule.keepDockerOnStop);
+      if (sched.schedule.lastAppliedStatus) {
+        setScheduleMessage(sched.schedule.lastAppliedStatus);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load admin console",
@@ -255,6 +270,39 @@ export default function AdminPage() {
       );
     } finally {
       setLimitSaving(false);
+    }
+  };
+
+  const handleSaveDailySchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (scheduleEnabled && scheduleStartTime === scheduleStopTime) {
+      setError("Daily start time and stop time cannot be the same.");
+      return;
+    }
+    setScheduleSaving(true);
+    setError(null);
+    setScheduleMessage(null);
+    try {
+      const res = await ojiverApi.updateDailySchedule({
+        enabled: scheduleEnabled,
+        startTime: scheduleStartTime,
+        stopTime: scheduleStopTime,
+        keepDockerOnStop: scheduleKeepDocker,
+      });
+      setScheduleEnabled(res.schedule.enabled);
+      setScheduleStartTime(res.schedule.startTime);
+      setScheduleStopTime(res.schedule.stopTime);
+      setScheduleKeepDocker(res.schedule.keepDockerOnStop);
+      setScheduleMessage(res.appliedMessage);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to save daily server schedule",
+      );
+    } finally {
+      setScheduleSaving(false);
     }
   };
 
@@ -537,6 +585,7 @@ export default function AdminPage() {
           </section>
 
           {activeTab === "settings" && (
+            <>
             <section className="panel">
             <div className="panel-header">
               <h2 className="panel-title">
@@ -648,6 +697,117 @@ export default function AdminPage() {
               </div>
             )}
             </section>
+
+            <section className="panel" style={{ marginTop: 18 }}>
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Clock size={17} aria-hidden="true" />
+                  <span>Daily Server Schedule (Docker, Backend &amp; Frontend)</span>
+                </h2>
+                <span className="muted">
+                  {scheduleEnabled
+                    ? `Active: ${scheduleStartTime} – ${scheduleStopTime}`
+                    : "Disabled"}
+                </span>
+              </div>
+              <p className="muted" style={{ marginTop: 0, marginBottom: 14 }}>
+                Automatically start Docker, Ojiver backend, and frontend at the
+                scheduled start time and stop them at the scheduled stop time
+                every day. Clicking Save immediately updates Windows Task
+                Scheduler.
+              </p>
+              <form onSubmit={handleSaveDailySchedule}>
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label
+                    htmlFor="schedule-enabled"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      cursor: "pointer",
+                      marginBottom: 0,
+                    }}
+                  >
+                    <input
+                      id="schedule-enabled"
+                      type="checkbox"
+                      checked={scheduleEnabled}
+                      onChange={(e) => setScheduleEnabled(e.target.checked)}
+                      style={{ width: "auto" }}
+                    />
+                    <span>Enable daily automatic start &amp; stop</span>
+                  </label>
+                </div>
+
+                <div
+                  className="grid-two"
+                  style={{ gap: 12, maxWidth: 480, marginBottom: 12 }}
+                >
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="schedule-start-time">
+                      Start Time (Daily)
+                    </label>
+                    <input
+                      id="schedule-start-time"
+                      type="time"
+                      required
+                      value={scheduleStartTime}
+                      onChange={(e) => setScheduleStartTime(e.target.value)}
+                    />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label htmlFor="schedule-stop-time">
+                      Stop Time (Daily)
+                    </label>
+                    <input
+                      id="schedule-stop-time"
+                      type="time"
+                      required
+                      value={scheduleStopTime}
+                      onChange={(e) => setScheduleStopTime(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label
+                    htmlFor="schedule-keep-docker"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      cursor: "pointer",
+                      marginBottom: 0,
+                    }}
+                  >
+                    <input
+                      id="schedule-keep-docker"
+                      type="checkbox"
+                      checked={scheduleKeepDocker}
+                      onChange={(e) => setScheduleKeepDocker(e.target.checked)}
+                      style={{ width: "auto" }}
+                    />
+                    <span>Keep Docker Desktop running after stop time</span>
+                  </label>
+                </div>
+
+                <div className="actions-row">
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={scheduleSaving}
+                  >
+                    {scheduleSaving ? "Applying Schedule..." : "Save Schedule"}
+                  </button>
+                  {scheduleMessage && (
+                    <span className="muted" role="status">
+                      {scheduleMessage}
+                    </span>
+                  )}
+                </div>
+              </form>
+            </section>
+            </>
           )}
 
           {activeTab === "accounts" && (
