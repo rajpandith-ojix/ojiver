@@ -3,9 +3,23 @@ import { z } from "zod";
 import type { AppVariables } from "../auth/middleware.js";
 import { DomainError, EnvironmentService } from "../services/environment-service.js";
 
+const ContainerNameSchema = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+  z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$/,
+      "Container name must be 3-42 lowercase letters, numbers, or hyphens",
+    )
+    .optional(),
+);
+
 const RequestEnvironmentSchema = z.object({
   projectId: z.string().uuid().optional(),
   profileId: z.enum(["ubuntu-24.04-dind"]).default("ubuntu-24.04-dind"),
+  name: ContainerNameSchema,
   cpuCores: z.number().min(0.25).max(1024).default(1),
   memoryMb: z.number().int().min(256).max(1048576).default(1024),
   storageGb: z.number().int().min(1).max(10240).default(10),
@@ -34,7 +48,13 @@ export function createEnvironmentRoutes(
     const body = await c.req.json().catch(() => null);
     const parsed = RequestEnvironmentSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: "VALIDATION_ERROR", message: "Invalid environment request" }, 400);
+      return c.json(
+        {
+          error: "VALIDATION_ERROR",
+          message: parsed.error.issues[0]?.message ?? "Invalid environment request",
+        },
+        400,
+      );
     }
 
     try {
@@ -43,6 +63,7 @@ export function createEnvironmentRoutes(
         {
           ...(parsed.data.projectId ? { projectId: parsed.data.projectId } : {}),
           profileId: parsed.data.profileId,
+          ...(parsed.data.name ? { name: parsed.data.name } : {}),
           cpuCores: parsed.data.cpuCores,
           memoryMb: parsed.data.memoryMb,
           storageGb: parsed.data.storageGb,

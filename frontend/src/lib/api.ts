@@ -187,6 +187,7 @@ export const ojiverApi = {
     apiFetch<{ environment: Environment }>(`/environments/${id}`),
   requestEnvironment: (payload: {
     projectId?: string;
+    name?: string;
     cpuCores: number;
     memoryMb: number;
     storageGb: number;

@@ -44,6 +44,8 @@ export default function DeveloperPage() {
   const [selectedEnvId, setSelectedEnvId] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
+  const [namingMode, setNamingMode] = useState<"random" | "custom">("random");
+  const [reqName, setReqName] = useState("");
   const [reqCpu, setReqCpu] = useState("1");
   const [reqMem, setReqMem] = useState("768");
   const [memUnit, setMemUnit] = useState<"MB" | "GB">("MB");
@@ -117,6 +119,9 @@ export default function DeveloperPage() {
       memUnit === "GB" ? Math.round(parsedMem * 1024) : Math.round(parsedMem);
     try {
       await ojiverApi.requestEnvironment({
+        ...(namingMode === "custom" && reqName.trim()
+          ? { name: reqName.trim().toLowerCase() }
+          : {}),
         cpuCores: Number(reqCpu),
         memoryMb,
         storageGb: Number(reqStorage),
@@ -124,6 +129,7 @@ export default function DeveloperPage() {
         autoDeleteMonths:
           retentionMode === "months" ? Number(retentionMonths) : null,
       });
+      setReqName("");
       setReqSshKey("");
       await loadWorkspace(user);
     } catch (err) {
@@ -215,6 +221,47 @@ export default function DeveloperPage() {
             </h2>
           </div>
           <form onSubmit={handleRequestEnv}>
+            <div className="field">
+              <label htmlFor="env-naming-mode">Container Naming</label>
+              <select
+                id="env-naming-mode"
+                value={namingMode}
+                onChange={(e) =>
+                  setNamingMode(e.target.value as "random" | "custom")
+                }
+              >
+                <option value="random">Random name (auto-generated)</option>
+                <option value="custom">Custom name</option>
+              </select>
+            </div>
+            {namingMode === "custom" && (
+              <div className="field">
+                <label htmlFor="env-name">Container Name</label>
+                <input
+                  id="env-name"
+                  type="text"
+                  placeholder="e.g. my-ubuntu-dev"
+                  minLength={3}
+                  maxLength={42}
+                  pattern="[a-z0-9][a-z0-9-]{1,40}[a-z0-9]"
+                  title="3-42 lowercase letters, numbers, or hyphens (must start and end with a letter or number)"
+                  required
+                  value={reqName}
+                  onChange={(e) =>
+                    setReqName(
+                      e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
+                    )
+                  }
+                />
+                <p className="muted" style={{ marginTop: 4, marginBottom: 0 }}>
+                  Docker container:{" "}
+                  <span className="mono">
+                    ojiver-env-{reqName.trim() || "<name>"}
+                  </span>{" "}
+                  · 3–42 lowercase letters, numbers, or hyphens
+                </p>
+              </div>
+            )}
             <div className="grid-two" style={{ gap: 12 }}>
               <div className="field">
                 <label htmlFor="env-cpu">CPU Cores</label>

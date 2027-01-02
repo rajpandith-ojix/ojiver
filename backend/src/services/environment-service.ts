@@ -127,6 +127,7 @@ export class EnvironmentService {
     input: {
       projectId?: string;
       profileId: string;
+      name?: string;
       cpuCores: number;
       memoryMb: number;
       storageGb: number;
@@ -177,37 +178,71 @@ export class EnvironmentService {
       });
     }
 
-    const slug = `e${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const requestedName = input.name?.trim().toLowerCase();
+    if (requestedName) {
+      if (!/^[a-z0-9][a-z0-9-]{1,40}[a-z0-9]$/.test(requestedName)) {
+        throw new DomainError(
+          400,
+          "VALIDATION_ERROR",
+          "Container name must be 3-42 lowercase letters, numbers, or hyphens",
+        );
+      }
+      const existingName = await this.pool.query<{ id: string }>(
+        "SELECT id FROM environments WHERE slug = $1 AND state <> 'DELETED'",
+        [requestedName],
+      );
+      if ((existingName.rowCount ?? 0) > 0) {
+        throw new DomainError(
+          409,
+          "CONTAINER_NAME_TAKEN",
+          `Container name "${requestedName}" is already in use`,
+        );
+      }
+    }
+
+    const slug = requestedName || `e${randomUUID().replace(/-/g, "").slice(0, 10)}`;
     const containerName = DockerHostAdapter.containerName(slug);
     const memoryBytes = BigInt(input.memoryMb) * 1024n * 1024n;
     const storageBytes = BigInt(input.storageGb) * 1024n * 1024n * 1024n;
 
     const autoDeleteMonths = input.autoDeleteMonths ?? null;
 
-    const res = await this.pool.query<EnvironmentRecord>(
-      `INSERT INTO environments (
-         slug, owner_user_id, project_id, profile_id,
-         docker_container_name, state, requested_cpu,
-         requested_memory_bytes, requested_storage_bytes,
-         auto_delete_months, expires_at
-       ) VALUES (
-         $1, $2, $3, $4, $5, 'REQUESTED', $6, $7, $8,
-         $9::int,
-         CASE WHEN $9::int IS NULL THEN NULL ELSE NOW() + ($9::int * INTERVAL '1 month') END
-       )
-       RETURNING *`,
-      [
-        slug,
-        project.owner_user_id,
-        project.id,
-        profile.id,
-        containerName,
-        input.cpuCores,
-        memoryBytes.toString(),
-        storageBytes.toString(),
-        autoDeleteMonths,
-      ],
-    );
+    let res;
+    try {
+      res = await this.pool.query<EnvironmentRecord>(
+        `INSERT INTO environments (
+           slug, owner_user_id, project_id, profile_id,
+           docker_container_name, state, requested_cpu,
+           requested_memory_bytes, requested_storage_bytes,
+           auto_delete_months, expires_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, 'REQUESTED', $6, $7, $8,
+           $9::int,
+           CASE WHEN $9::int IS NULL THEN NULL ELSE NOW() + ($9::int * INTERVAL '1 month') END
+         )
+         RETURNING *`,
+        [
+          slug,
+          project.owner_user_id,
+          project.id,
+          profile.id,
+          containerName,
+          input.cpuCores,
+          memoryBytes.toString(),
+          storageBytes.toString(),
+          autoDeleteMonths,
+        ],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") {
+        throw new DomainError(
+          409,
+          "CONTAINER_NAME_TAKEN",
+          `Container name "${slug}" is already in use`,
+        );
+      }
+      throw err;
+    }
     const env = res.rows[0]!;
     const operationId = randomUUID();
 
