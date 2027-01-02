@@ -94,33 +94,39 @@ if ($useNamedTunnel) {
 }
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-# 4. Install dependencies & build backend if needed
-Write-Host "[4/6] Preparing backend..."
+# 4. Stop any existing Backend (4000) / Frontend (3000) before rebuilding
+foreach ($port in @(4000, 3000)) {
+  $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+  foreach ($c in $conns) {
+    if ($c.OwningProcess -gt 0) {
+      Write-Host "Stopping existing process $($c.OwningProcess) on port $port..."
+      Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+# 5. Install dependencies (if missing) & always build backend and frontend
+Write-Host "[4/6] Building backend..."
 Push-Location (Join-Path $RepoRoot "backend")
 if (-not (Test-Path "node_modules")) {
   npm install
   if ($LASTEXITCODE -ne 0) { exit 1 }
 }
-if (-not (Test-Path "dist\src\server.js")) {
-  npm run build
-  if ($LASTEXITCODE -ne 0) { exit 1 }
-}
+npm run build
+if ($LASTEXITCODE -ne 0) { exit 1 }
 Pop-Location
 
-# 5. Install dependencies & build frontend if needed
-Write-Host "[5/6] Preparing frontend..."
+Write-Host "[5/6] Building frontend..."
 Push-Location (Join-Path $RepoRoot "frontend")
 if (-not (Test-Path "node_modules")) {
   npm install
   if ($LASTEXITCODE -ne 0) { exit 1 }
 }
-if (-not (Test-Path ".next")) {
-  npm run build
-  if ($LASTEXITCODE -ne 0) { exit 1 }
-}
+npm run build
+if ($LASTEXITCODE -ne 0) { exit 1 }
 Pop-Location
 
-# 6. Start Backend (4000) and Frontend (3000) if not already running
+# 6. Start Backend (4000) and Frontend (3000) in the background (no extra terminal tabs)
 function Test-PortOpen([int]$Port) {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
@@ -133,21 +139,23 @@ function Test-PortOpen([int]$Port) {
   }
 }
 
-if (-not (Test-PortOpen 4000)) {
-  Write-Host "[6/6] Starting Ojiver Backend on port 4000..."
-  $backendCmd = "Set-Location '$RepoRoot\backend'; `$env:OJIVER_BOOTSTRAP_ADMIN_EMAIL='admin@ojiver.local'; `$env:OJIVER_BOOTSTRAP_ADMIN_PASSWORD='ChangeMe123!'; npm start"
-  Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd -WindowStyle Minimized
-} else {
-  Write-Host "[6/6] Ojiver Backend already listening on port 4000."
+$LogDir = Join-Path $RepoRoot "logs"
+if (-not (Test-Path $LogDir)) {
+  New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 }
 
-if (-not (Test-PortOpen 3000)) {
-  Write-Host "[6/6] Starting Ojiver Frontend on port 3000..."
-  $frontendCmd = "Set-Location '$RepoRoot\frontend'; npm start"
-  Start-Process powershell -ArgumentList "-NoExit", "-Command", $frontendCmd -WindowStyle Minimized
-} else {
-  Write-Host "[6/6] Ojiver Frontend already listening on port 3000."
-}
+Write-Host "[6/6] Starting Ojiver Backend (:4000) and Frontend (:3000) in background..."
+$backendOut = Join-Path $LogDir "backend.log"
+$backendErr = Join-Path $LogDir "backend.err.log"
+$backendCmd = "Set-Location '$RepoRoot\backend'; if (-not `$env:OJIVER_BOOTSTRAP_ADMIN_EMAIL) { `$env:OJIVER_BOOTSTRAP_ADMIN_EMAIL='admin@ojiver.local' }; if (-not `$env:OJIVER_BOOTSTRAP_ADMIN_PASSWORD) { `$env:OJIVER_BOOTSTRAP_ADMIN_PASSWORD='ChangeMe123!' }; npm start"
+Start-Process powershell -ArgumentList "-NoProfile", "-Command", $backendCmd `
+  -WindowStyle Hidden -RedirectStandardOutput $backendOut -RedirectStandardError $backendErr | Out-Null
+
+$frontendOut = Join-Path $LogDir "frontend.log"
+$frontendErr = Join-Path $LogDir "frontend.err.log"
+$frontendCmd = "Set-Location '$RepoRoot\frontend'; npm start"
+Start-Process powershell -ArgumentList "-NoProfile", "-Command", $frontendCmd `
+  -WindowStyle Hidden -RedirectStandardOutput $frontendOut -RedirectStandardError $frontendErr | Out-Null
 
 Write-Host "Waiting for Ojiver API & Frontend health..."
 for ($i = 0; $i -lt 30; $i++) {
