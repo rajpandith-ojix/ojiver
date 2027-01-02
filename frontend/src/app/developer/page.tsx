@@ -46,6 +46,7 @@ export default function DeveloperPage() {
 
   const [reqCpu, setReqCpu] = useState("1");
   const [reqMem, setReqMem] = useState("768");
+  const [memUnit, setMemUnit] = useState<"MB" | "GB">("MB");
   const [reqStorage, setReqStorage] = useState("10");
   const [reqSshKey, setReqSshKey] = useState("");
   const [retentionMode, setRetentionMode] = useState<"forever" | "months">("forever");
@@ -94,14 +95,30 @@ export default function DeveloperPage() {
     setSelectedEnvId(null);
   };
 
+  const handleMemUnitChange = (nextUnit: "MB" | "GB") => {
+    if (nextUnit === memUnit) return;
+    const current = Number(reqMem);
+    if (Number.isFinite(current) && current > 0) {
+      if (nextUnit === "GB") {
+        setReqMem(Number((current / 1024).toFixed(2)).toString());
+      } else {
+        setReqMem(String(Math.round(current * 1024)));
+      }
+    }
+    setMemUnit(nextUnit);
+  };
+
   const handleRequestEnv = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     setError(null);
+    const parsedMem = Number(reqMem);
+    const memoryMb =
+      memUnit === "GB" ? Math.round(parsedMem * 1024) : Math.round(parsedMem);
     try {
       await ojiverApi.requestEnvironment({
         cpuCores: Number(reqCpu),
-        memoryMb: Number(reqMem),
+        memoryMb,
         storageGb: Number(reqStorage),
         ...(reqSshKey.trim() ? { sshPublicKey: reqSshKey.trim() } : {}),
         autoDeleteMonths:
@@ -224,21 +241,59 @@ export default function DeveloperPage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="env-mem">Memory (MB)</label>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <label htmlFor="env-mem" style={{ marginBottom: 0 }}>
+                    Memory ({memUnit})
+                  </label>
+                  <select
+                    aria-label="Memory unit"
+                    value={memUnit}
+                    onChange={(e) =>
+                      handleMemUnitChange(e.target.value as "MB" | "GB")
+                    }
+                    style={{
+                      width: "auto",
+                      padding: "2px 6px",
+                      fontSize: "0.78rem",
+                      marginBottom: 4,
+                    }}
+                  >
+                    <option value="MB">MB</option>
+                    <option value="GB">GB</option>
+                  </select>
+                </div>
                 <input
                   id="env-mem"
                   type="number"
-                  min="256"
+                  step={memUnit === "GB" ? "any" : "1"}
+                  min={memUnit === "GB" ? "0.25" : "256"}
                   max={
                     resourceStatus
-                      ? Math.max(
-                          256,
-                          Math.floor(
-                            (resourceStatus.limits.memoryBytes -
-                              resourceStatus.usage.totalMemoryBytes) /
-                              (1024 * 1024),
-                          ),
-                        )
+                      ? memUnit === "GB"
+                        ? Math.max(
+                            0.25,
+                            Math.floor(
+                              ((resourceStatus.limits.memoryBytes -
+                                resourceStatus.usage.totalMemoryBytes) /
+                                (1024 * 1024 * 1024)) *
+                                100,
+                            ) / 100,
+                          )
+                        : Math.max(
+                            256,
+                            Math.floor(
+                              (resourceStatus.limits.memoryBytes -
+                                resourceStatus.usage.totalMemoryBytes) /
+                                (1024 * 1024),
+                            ),
+                          )
                       : undefined
                   }
                   value={reqMem}
