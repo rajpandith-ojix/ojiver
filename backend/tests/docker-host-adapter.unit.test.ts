@@ -36,7 +36,7 @@ describe("CreateEnvironmentSpecSchema", () => {
         developerId: "dev-alice",
         projectId: "proj-alpha",
         imageProfile: "ubuntu-24.04-dind",
-        memoryMb: 16384,
+        memoryMb: 128,
       }),
     ).toThrow();
 
@@ -46,7 +46,7 @@ describe("CreateEnvironmentSpecSchema", () => {
         developerId: "dev-alice",
         projectId: "proj-alpha",
         imageProfile: "ubuntu-24.04-dind",
-        cpuCores: 16,
+        cpuCores: 0.1,
       }),
     ).toThrow();
   });

@@ -206,7 +206,19 @@ export default function DeveloperPage() {
                   type="number"
                   step="0.25"
                   min="0.25"
-                  max="4"
+                  max={
+                    resourceStatus
+                      ? Math.max(
+                          0.25,
+                          Number(
+                            (
+                              resourceStatus.limits.cpuCores -
+                              resourceStatus.usage.totalCpuCores
+                            ).toFixed(2),
+                          ),
+                        )
+                      : undefined
+                  }
                   value={reqCpu}
                   onChange={(e) => setReqCpu(e.target.value)}
                 />
@@ -217,7 +229,18 @@ export default function DeveloperPage() {
                   id="env-mem"
                   type="number"
                   min="256"
-                  max="2048"
+                  max={
+                    resourceStatus
+                      ? Math.max(
+                          256,
+                          Math.floor(
+                            (resourceStatus.limits.memoryBytes -
+                              resourceStatus.usage.totalMemoryBytes) /
+                              (1024 * 1024),
+                          ),
+                        )
+                      : undefined
+                  }
                   value={reqMem}
                   onChange={(e) => setReqMem(e.target.value)}
                 />
@@ -231,7 +254,18 @@ export default function DeveloperPage() {
                 id="env-storage"
                 type="number"
                 min="1"
-                max="50"
+                max={
+                  resourceStatus
+                    ? Math.max(
+                        1,
+                        Math.floor(
+                          (resourceStatus.limits.diskBytes -
+                            resourceStatus.usage.totalDiskBytes) /
+                            (1024 * 1024 * 1024),
+                        ),
+                      )
+                    : undefined
+                }
                 value={reqStorage}
                 onChange={(e) => setReqStorage(e.target.value)}
               />

@@ -29,8 +29,8 @@ export const CreateEnvironmentSpecSchema = z.object({
       "projectId must be 3-42 lowercase alphanumeric or hyphen chars",
     ),
   imageProfile: z.enum(["ubuntu-24.04-dind"]),
-  cpuCores: z.number().min(0.25).max(4).default(1),
-  memoryMb: z.number().int().min(256).max(2048).default(1024),
+  cpuCores: z.number().min(0.25).max(1024).default(1),
+  memoryMb: z.number().int().min(256).max(1048576).default(1024),
   sshHostPort: z.number().int().min(1024).max(65535).optional(),
   sshPublicKey: z
     .string()

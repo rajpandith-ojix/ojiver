@@ -6,9 +6,9 @@ import { DomainError, EnvironmentService } from "../services/environment-service
 const RequestEnvironmentSchema = z.object({
   projectId: z.string().uuid().optional(),
   profileId: z.enum(["ubuntu-24.04-dind"]).default("ubuntu-24.04-dind"),
-  cpuCores: z.number().min(0.25).max(4).default(1),
-  memoryMb: z.number().int().min(256).max(2048).default(1024),
-  storageGb: z.number().int().min(1).max(50).default(10),
+  cpuCores: z.number().min(0.25).max(1024).default(1),
+  memoryMb: z.number().int().min(256).max(1048576).default(1024),
+  storageGb: z.number().int().min(1).max(10240).default(10),
   sshPublicKey: z.string().optional(),
   autoDeleteMonths: z.number().int().min(1).max(120).nullable().optional(),
 });
