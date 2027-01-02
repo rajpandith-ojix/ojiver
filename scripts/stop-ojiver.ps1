@@ -18,7 +18,7 @@ foreach ($port in @(3000, 4000)) {
   }
 }
 
-docker compose --profile quick-tunnel down
+docker compose --profile quick-tunnel --profile named-tunnel down
 if ($StopDocker) {
   Write-Host "Stopping Docker Desktop..."
   Get-Process -Name "Docker Desktop" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

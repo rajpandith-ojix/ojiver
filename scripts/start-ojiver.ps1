@@ -1,11 +1,31 @@
 param(
   [switch]$Headless,
+  [switch]$SkipGitPublish,
   [int]$DockerWaitSeconds = 120
 )
 
 $ErrorActionPreference = "Continue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
+
+# Load .env from repo root if present (without overriding existing env vars)
+$DotEnvPath = Join-Path $RepoRoot ".env"
+if (Test-Path $DotEnvPath) {
+  Get-Content $DotEnvPath | ForEach-Object {
+    $line = $_.Trim()
+    if (-not $line -or $line.StartsWith("#")) { return }
+    $eqIdx = $line.IndexOf("=")
+    if ($eqIdx -gt 0) {
+      $key = $line.Substring(0, $eqIdx).Trim()
+      $val = $line.Substring($eqIdx + 1).Trim().Trim('"').Trim("'")
+      if ($key -and -not (Test-Path "Env:$key")) {
+        Set-Item -Path "Env:$key" -Value $val
+      } elseif ($key -and -not (Get-Item "Env:$key").Value -and $val) {
+        Set-Item -Path "Env:$key" -Value $val
+      }
+    }
+  }
+}
 
 Write-Host "=== Ojiver One-Click Setup & Launcher ===" -ForegroundColor Cyan
 
@@ -63,9 +83,15 @@ if ($LASTEXITCODE -ne 0) {
   Write-Host "[2/6] Ubuntu DinD image already present."
 }
 
-# 3. Start Postgres, Caddy, and Cloudflare Quick Tunnel
-Write-Host "[3/6] Starting Postgres, Caddy gateway, and Cloudflare Quick Tunnel..."
-docker compose --profile quick-tunnel up -d
+# 3. Start Postgres, Caddy, and Cloudflare Tunnel (Named Tunnel if token is set, else Quick Tunnel)
+$useNamedTunnel = -not [string]::IsNullOrWhiteSpace($env:CLOUDFLARE_TUNNEL_TOKEN)
+if ($useNamedTunnel) {
+  Write-Host "[3/6] Starting Postgres, Caddy gateway, and Cloudflare Named Tunnel..."
+  docker compose --profile named-tunnel up -d
+} else {
+  Write-Host "[3/6] Starting Postgres, Caddy gateway, and Cloudflare Quick Tunnel..."
+  docker compose --profile quick-tunnel up -d
+}
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # 4. Install dependencies & build backend if needed
@@ -129,16 +155,22 @@ for ($i = 0; $i -lt 30; $i++) {
   Start-Sleep -Seconds 1
 }
 
-# Extract latest Quick Tunnel URL
+# Resolve public tunnel URL
 $tunnelUrl = $null
-for ($i = 0; $i -lt 15; $i++) {
-  $logs = docker logs ojiver-cloudflared-quick 2>&1 | Out-String
-  $matches = [regex]::Matches($logs, 'https://[a-z0-9.-]+\.trycloudflare\.com')
-  if ($matches.Count -gt 0) {
-    $tunnelUrl = $matches[$matches.Count - 1].Value
-    break
+if ($useNamedTunnel) {
+  if (-not [string]::IsNullOrWhiteSpace($env:OJIVER_PUBLIC_BASE_URL)) {
+    $tunnelUrl = $env:OJIVER_PUBLIC_BASE_URL.TrimEnd("/")
   }
-  Start-Sleep -Seconds 1
+} else {
+  for ($i = 0; $i -lt 15; $i++) {
+    $logs = docker logs ojiver-cloudflared-quick 2>&1 | Out-String
+    $matches = [regex]::Matches($logs, 'https://[a-z0-9.-]+\.trycloudflare\.com')
+    if ($matches.Count -gt 0) {
+      $tunnelUrl = $matches[$matches.Count - 1].Value
+      break
+    }
+    Start-Sleep -Seconds 1
+  }
 }
 
 Write-Host ""
@@ -153,6 +185,33 @@ if ($tunnelUrl) {
 Write-Host "Default Admin Login:    admin@ojiver.local / ChangeMe123!"
 Write-Host "To stop Ojiver later:   run stop-ojiver.bat"
 Write-Host ""
+
+if ($tunnelUrl -and -not $SkipGitPublish) {
+  $tunnelFile = Join-Path $RepoRoot "TUNNEL_URL.md"
+  $updatedAt = Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz"
+  $content = @(
+    "# Ojiver Latest Tunnel URL"
+    ""
+    "- **URL:** $tunnelUrl"
+    "- **Updated:** $updatedAt"
+  ) -join "`n"
+  Set-Content -Path $tunnelFile -Value $content -Encoding utf8
+
+  $changed = git -C $RepoRoot status --porcelain -- "TUNNEL_URL.md" 2>$null
+  if ($changed) {
+    Write-Host "Publishing latest tunnel URL to Git repository..."
+    git -C $RepoRoot add -- "TUNNEL_URL.md" 2>$null
+    git -C $RepoRoot commit -m "chore: update latest tunnel URL" -- "TUNNEL_URL.md" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      git -C $RepoRoot push origin HEAD 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        Write-Host "Published TUNNEL_URL.md to origin." -ForegroundColor Green
+      } else {
+        Write-Warning "Committed TUNNEL_URL.md locally, but git push failed (check network/credentials)."
+      }
+    }
+  }
+}
 
 if (-not $Headless) {
   if ($tunnelUrl) {
