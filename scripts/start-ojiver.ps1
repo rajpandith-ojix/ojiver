@@ -195,29 +195,55 @@ Write-Host "To stop Ojiver later:   run stop-ojiver.bat"
 Write-Host ""
 
 if ($tunnelUrl -and -not $SkipGitPublish) {
-  $tunnelFile = Join-Path $RepoRoot "TUNNEL_URL.md"
-  $updatedAt = Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz"
-  $content = @(
-    "# Ojiver Latest Tunnel URL"
-    ""
-    "- **URL:** $tunnelUrl"
-    "- **Updated:** $updatedAt"
-  ) -join "`n"
-  Set-Content -Path $tunnelFile -Value $content -Encoding utf8
+  $tunnelRepoUrl = if (-not [string]::IsNullOrWhiteSpace($env:OJIVER_TUNNEL_REPO_URL)) {
+    $env:OJIVER_TUNNEL_REPO_URL.Trim()
+  } else {
+    "https://github.com/ojix-admin/OJIX_DevServer.git"
+  }
+  $tunnelRepoDir = Join-Path $RepoRoot ".tunnel-repo"
 
-  $changed = git -C $RepoRoot status --porcelain -- "TUNNEL_URL.md" 2>$null
-  if ($changed) {
-    Write-Host "Publishing latest tunnel URL to Git repository..."
-    git -C $RepoRoot add -- "TUNNEL_URL.md" 2>$null
-    git -C $RepoRoot commit -m "chore: update latest tunnel URL" -- "TUNNEL_URL.md" 2>$null
-    if ($LASTEXITCODE -eq 0) {
-      git -C $RepoRoot push origin HEAD 2>$null
+  if (-not (Test-Path (Join-Path $tunnelRepoDir ".git"))) {
+    Write-Host "Cloning tunnel status repository ($tunnelRepoUrl)..."
+    git clone $tunnelRepoUrl $tunnelRepoDir 2>$null
+  } else {
+    git -C $tunnelRepoDir fetch origin 2>$null
+    $headRef = git -C $tunnelRepoDir symbolic-ref --quiet refs/remotes/origin/HEAD 2>$null
+    if ($headRef) {
+      git -C $tunnelRepoDir reset --hard $headRef 2>$null | Out-Null
+    } else {
+      git -C $tunnelRepoDir pull --ff-only 2>$null | Out-Null
+    }
+  }
+
+  if (Test-Path (Join-Path $tunnelRepoDir ".git")) {
+    $readmePath = Join-Path $tunnelRepoDir "README.md"
+    $updatedAt = Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz"
+    $content = @(
+      "# OJIX DevServer"
+      ""
+      "Latest live Cloudflare Tunnel URL:"
+      ""
+      "- **Open Ojiver:** [$tunnelUrl]($tunnelUrl)"
+      "- **Updated:** $updatedAt"
+    ) -join "`n"
+    Set-Content -Path $readmePath -Value $content -Encoding utf8
+
+    $changed = git -C $tunnelRepoDir status --porcelain -- "README.md" 2>$null
+    if ($changed) {
+      Write-Host "Publishing latest tunnel URL to $tunnelRepoUrl (README.md)..."
+      git -C $tunnelRepoDir add -- "README.md" 2>$null
+      git -C $tunnelRepoDir commit -m "chore: update latest tunnel URL" -- "README.md" 2>$null
       if ($LASTEXITCODE -eq 0) {
-        Write-Host "Published TUNNEL_URL.md to origin." -ForegroundColor Green
-      } else {
-        Write-Warning "Committed TUNNEL_URL.md locally, but git push failed (check network/credentials)."
+        git -C $tunnelRepoDir push origin HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) {
+          Write-Host "Published README.md to $tunnelRepoUrl." -ForegroundColor Green
+        } else {
+          Write-Warning "Committed README.md locally, but git push to $tunnelRepoUrl failed (check network/credentials)."
+        }
       }
     }
+  } else {
+    Write-Warning "Could not initialize local clone for $tunnelRepoUrl."
   }
 }
 
