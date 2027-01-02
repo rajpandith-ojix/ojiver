@@ -3,6 +3,7 @@
 import {
   AlertCircle,
   ArrowLeft,
+  Bot,
   GitBranch,
   KeyRound,
   MessageSquareCode,
@@ -100,6 +101,63 @@ jobs:
             -H "Content-Type: application/json" \\
             -d "\$ROUTE_JSON"
 `;
+}
+
+function buildFullAiAgentGuide(params: {
+  baseUrl: string;
+  env: Environment;
+  ownerEmail: string;
+  workflowYaml: string;
+}): string {
+  const { baseUrl, env, ownerEmail, workflowYaml } = params;
+  return `# Ojiver CI/CD Deployment Guide for AI Agents
+
+Use this specification to inspect my project and set up a working CI/CD pipeline (and Dockerfile if needed) that deploys to my Ojiver OS container.
+
+## 1. Target Ojiver Environment
+- **OJIVER_BASE_URL:** \`${baseUrl}\`
+- **OJIVER_ENV_ID:** \`${env.id}\`
+- **Environment Slug:** \`${env.slug}\`
+- **Container Name:** \`${env.docker_container_name}\`
+- **Account Email (\`OJIVER_EMAIL\`):** \`${ownerEmail}\`
+- **Runtime:** Ubuntu 24.04 Linux container running as user \`dev\` with its own private inner Docker daemon (\`docker build\`, \`docker run\`, \`docker compose\` are available). Deployed apps live under \`~/apps/<appName>\`.
+
+## 2. How to Authenticate & Interact with Ojiver API
+All CI/CD deployments interact with Ojiver over HTTPS/HTTP using 3 API calls:
+
+1. **Login to obtain a short-lived Bearer JWT (\`token\`):**
+   - \`POST ${baseUrl}/api/v1/auth/login\`
+   - Headers: \`Content-Type: application/json\`
+   - Body: \`{"email": "<OJIVER_EMAIL>", "password": "<OJIVER_PASSWORD>"}\`
+   - Response: \`{"token": "<jwt>", "user": {...}}\`
+
+2. **Execute build/deploy commands inside the OS container:**
+   - \`POST ${baseUrl}/api/v1/environments/${env.id}/exec\`
+   - Headers: \`Authorization: Bearer <token>\`, \`Content-Type: application/json\`
+   - Body: \`{"command": "<bash script>", "timeoutMs": 180000}\`
+   - Response: \`{"exitCode": 0, "stdout": "...", "stderr": "..."}\`
+   - Always assert \`exitCode == 0\` so failed builds fail the CI job.
+
+3. **Register / update the public gateway route (idempotent on re-deploys):**
+   - \`POST ${baseUrl}/api/v1/environments/${env.id}/routes\`
+   - Headers: \`Authorization: Bearer <token>\`, \`Content-Type: application/json\`
+   - Body: \`{"appName": "<lowercase-alphanumeric-hyphen>", "internalPort": <port>}\`
+   - Public URL becomes: \`${baseUrl}/env/${env.slug}/<appName>/\`
+   - Calling this again with the same \`appName\` updates the existing route cleanly (no duplicate error).
+
+## 3. Project Adaptation Rules (Follow These When Inspecting My Repo)
+1. **Detect my stack:** Inspect \`package.json\`, \`Dockerfile\`, \`requirements.txt\`, \`go.mod\`, \`docker-compose.yml\`, etc. If no \`Dockerfile\` exists for a service, create a production \`Dockerfile\`.
+2. **Match \`docker run -p\` to \`internalPort\`:**
+   - If the app listens on port \`3000\` inside its Docker image and you publish it on OS-container port \`3001\`, run \`docker run -d ... -p 3001:3000\` and register \`internalPort: 3001\`. Never map \`-p 3001:3001\` if the app inside listens on \`3000\`.
+3. **Multiple services (e.g., Frontend + Backend in one OS container):**
+   - Run each service on its own unique port inside the OS container (e.g. backend on \`3000\`, frontend on \`3001\`) and register a separate \`/routes\` call for each (\`appName: "backend"\` at \`3000\`, \`appName: "frontend"\` at \`3001\`).
+   - Because Caddy strips \`/env/${env.slug}/<appName>\` before forwarding, configure any browser-facing frontend API URL to call \`${baseUrl}/env/${env.slug}/backend\` (or relative \`/env/${env.slug}/backend\`), **never** \`http://localhost:3000\`.
+4. **Never hardcode secrets:** Reference \`\${{ vars.OJIVER_BASE_URL }}\`, \`\${{ vars.OJIVER_ENV_ID }}\`, \`\${{ secrets.OJIVER_EMAIL }}\`, and \`\${{ secrets.OJIVER_PASSWORD }}\` in \`.github/workflows/cd.yml\`, and tell me to add those 2 Variables and 2 Secrets in **GitHub Repo -> Settings -> Secrets and variables -> Actions**.
+
+## 4. Reference GitHub Actions Workflow (\`.github/workflows/cd.yml\`)
+\`\`\`yaml
+${workflowYaml.trim()}
+\`\`\``;
 }
 
 export default function EnvironmentSetupPage() {
@@ -224,6 +282,14 @@ export default function EnvironmentSetupPage() {
     : null;
   const ownerEmail = env?.owner_email ?? user.email;
   const workflowYaml = buildStarterCdWorkflow();
+  const fullAiGuide = env
+    ? buildFullAiAgentGuide({
+        baseUrl,
+        env,
+        ownerEmail,
+        workflowYaml,
+      })
+    : "";
 
   const step1AiPrompt = env
     ? `I have an Ubuntu 24.04 container on Ojiver with its own inner Docker daemon. Container name: ${env.docker_container_name}. ${
@@ -238,7 +304,7 @@ export default function EnvironmentSetupPage() {
     : "";
 
   const step3AiPrompt = env
-    ? `Here is my Ojiver GitHub Actions deploy workflow (.github/workflows/cd.yml) for environment ${env.id}. Explain what each section (on, jobs, steps, /auth/login, /exec, /routes) does in simple terms, and help me customize APP_NAME, APP_PORT, and a Dockerfile for my project:\n\n${workflowYaml}`
+    ? `I am deploying my project to Ojiver environment ${env.id} (slug: ${env.slug}) using .github/workflows/cd.yml (which calls /api/v1/auth/login, /api/v1/environments/${env.id}/exec, and /api/v1/environments/${env.id}/routes). Inspect my repository and help me customize APP_NAME, APP_PORT, and a Dockerfile for my project.`
     : "";
 
   const step4AiPrompt = env
@@ -338,6 +404,29 @@ export default function EnvironmentSetupPage() {
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Bot size={17} aria-hidden="true" />
+                <span>AI Agent CI/CD Setup Guide (One-Click Copy)</span>
+              </h2>
+              <CopyButton value={fullAiGuide} label="Copy Full AI Agent Guide" />
+            </div>
+            <p className="muted">
+              Copy and paste this complete specification into any AI coding
+              agent (Cursor, Copilot, Claude, Antigravity, etc.). It gives the
+              agent your exact Ojiver API endpoints, credentials usage, port
+              mapping rules, and reference workflow so it can configure CI/CD
+              for your specific project automatically.
+            </p>
+            <pre
+              className="mono code-block"
+              style={{ maxHeight: 280, overflowY: "auto" }}
+            >
+              {fullAiGuide}
+            </pre>
           </section>
 
           <section className="panel">
