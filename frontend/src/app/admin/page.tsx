@@ -702,94 +702,109 @@ export default function AdminPage() {
               <div className="panel-header">
                 <h2 className="panel-title">
                   <Clock size={17} aria-hidden="true" />
-                  <span>Daily Server Schedule (Docker, Backend &amp; Frontend)</span>
+                  <span>Server Running Mode (Docker, Backend &amp; Frontend)</span>
                 </h2>
                 <span className="muted">
                   {scheduleEnabled
-                    ? `Active: ${scheduleStartTime} – ${scheduleStopTime}`
-                    : "Disabled"}
+                    ? `Schedule-Based: ${scheduleStartTime} – ${scheduleStopTime}`
+                    : "Run Every Time (Always On)"}
                 </span>
               </div>
               <p className="muted" style={{ marginTop: 0, marginBottom: 14 }}>
-                Automatically start Docker, Ojiver backend, and frontend at the
-                scheduled start time and stop them at the scheduled stop time
-                every day. Clicking Save immediately updates Windows Task
-                Scheduler.
+                Choose whether Ojiver runs continuously or starts and stops
+                automatically on a daily schedule. Clicking Save immediately
+                updates Windows Task Scheduler.
               </p>
               <form onSubmit={handleSaveDailySchedule}>
-                <div className="field" style={{ marginBottom: 12 }}>
-                  <label
-                    htmlFor="schedule-enabled"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      cursor: "pointer",
-                      marginBottom: 0,
-                    }}
-                  >
-                    <input
-                      id="schedule-enabled"
-                      type="checkbox"
-                      checked={scheduleEnabled}
-                      onChange={(e) => setScheduleEnabled(e.target.checked)}
-                      style={{ width: "auto" }}
-                    />
-                    <span>Enable daily automatic start &amp; stop</span>
-                  </label>
-                </div>
-
                 <div
-                  className="grid-two"
-                  style={{ gap: 12, maxWidth: 480, marginBottom: 12 }}
+                  className="field"
+                  style={{ marginBottom: 14 }}
+                  role="group"
+                  aria-label="Server running mode"
                 >
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="schedule-start-time">
-                      Start Time (Daily)
-                    </label>
-                    <input
-                      id="schedule-start-time"
-                      type="time"
-                      required
-                      value={scheduleStartTime}
-                      onChange={(e) => setScheduleStartTime(e.target.value)}
-                    />
-                  </div>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <label htmlFor="schedule-stop-time">
-                      Stop Time (Daily)
-                    </label>
-                    <input
-                      id="schedule-stop-time"
-                      type="time"
-                      required
-                      value={scheduleStopTime}
-                      onChange={(e) => setScheduleStopTime(e.target.value)}
-                    />
+                  <label style={{ marginBottom: 6 }}>Running Mode</label>
+                  <div className="actions-row" style={{ gap: 8 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${!scheduleEnabled ? "btn-primary" : ""}`}
+                      aria-pressed={!scheduleEnabled}
+                      onClick={() => setScheduleEnabled(false)}
+                    >
+                      Run Every Time (Always On)
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${scheduleEnabled ? "btn-primary" : ""}`}
+                      aria-pressed={scheduleEnabled}
+                      onClick={() => setScheduleEnabled(true)}
+                    >
+                      Schedule-Based (Daily)
+                    </button>
                   </div>
                 </div>
 
-                <div className="field" style={{ marginBottom: 14 }}>
-                  <label
-                    htmlFor="schedule-keep-docker"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      cursor: "pointer",
-                      marginBottom: 0,
-                    }}
-                  >
-                    <input
-                      id="schedule-keep-docker"
-                      type="checkbox"
-                      checked={scheduleKeepDocker}
-                      onChange={(e) => setScheduleKeepDocker(e.target.checked)}
-                      style={{ width: "auto" }}
-                    />
-                    <span>Keep Docker Desktop running after stop time</span>
-                  </label>
-                </div>
+                {scheduleEnabled ? (
+                  <>
+                    <div
+                      className="grid-two"
+                      style={{ gap: 12, maxWidth: 480, marginBottom: 12 }}
+                    >
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label htmlFor="schedule-start-time">
+                          Start Time (Daily)
+                        </label>
+                        <input
+                          id="schedule-start-time"
+                          type="time"
+                          required
+                          value={scheduleStartTime}
+                          onChange={(e) => setScheduleStartTime(e.target.value)}
+                        />
+                      </div>
+                      <div className="field" style={{ marginBottom: 0 }}>
+                        <label htmlFor="schedule-stop-time">
+                          Stop Time (Daily)
+                        </label>
+                        <input
+                          id="schedule-stop-time"
+                          type="time"
+                          required
+                          value={scheduleStopTime}
+                          onChange={(e) => setScheduleStopTime(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="field" style={{ marginBottom: 14 }}>
+                      <label
+                        htmlFor="schedule-keep-docker"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 8,
+                          cursor: "pointer",
+                          marginBottom: 0,
+                        }}
+                      >
+                        <input
+                          id="schedule-keep-docker"
+                          type="checkbox"
+                          checked={scheduleKeepDocker}
+                          onChange={(e) =>
+                            setScheduleKeepDocker(e.target.checked)
+                          }
+                          style={{ width: "auto" }}
+                        />
+                        <span>Keep Docker Desktop running after stop time</span>
+                      </label>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted" style={{ marginTop: 0, marginBottom: 14 }}>
+                    Ojiver stays running continuously without daily auto-start
+                    or auto-stop tasks.
+                  </p>
+                )}
 
                 <div className="actions-row">
                   <button
@@ -797,7 +812,7 @@ export default function AdminPage() {
                     className="btn btn-primary"
                     disabled={scheduleSaving}
                   >
-                    {scheduleSaving ? "Applying Schedule..." : "Save Schedule"}
+                    {scheduleSaving ? "Applying Mode..." : "Save Mode & Schedule"}
                   </button>
                   {scheduleMessage && (
                     <span className="muted" role="status">
